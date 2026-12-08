@@ -248,13 +248,6 @@ SPECTACULAR_SETTINGS = {
 PROXY_QR_EXPIRE_SECONDS = int(os.getenv("PROXY_QR_EXPIRE_SECONDS", "300"))
 EXPORT_LINK_EXPIRE_SECONDS = int(os.getenv("EXPORT_LINK_EXPIRE_SECONDS", "180"))
 
-# One-click remote initialization endpoint (POST /api/v1/system/init/)
-# Disabled by default unless INIT_SECRET_TOKEN is explicitly configured.
-INIT_SECRET_TOKEN = os.getenv("INIT_SECRET_TOKEN", "").strip()
-INIT_ADMIN_USERNAME = os.getenv("INIT_ADMIN_USERNAME", "").strip()
-INIT_ADMIN_PASSWORD = os.getenv("INIT_ADMIN_PASSWORD", "").strip()
-INIT_ADMIN_EMAIL = os.getenv("INIT_ADMIN_EMAIL", "").strip()
-
 # CORS (Cloudflare Pages / Mobile H5 SPA cross-origin support)
 CORS_ALLOWED_ORIGINS = [
     origin.strip().rstrip("/")

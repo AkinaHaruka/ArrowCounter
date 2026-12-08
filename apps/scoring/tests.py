@@ -690,57 +690,31 @@ class ArcherySystemAPITestCase(TestCase):
         self.assertTrue(User.objects.filter(pk=self.student_a.id).exists())
         self.assertTrue(ScoringSession.objects.filter(pk=free_a_id).exists())
 
-    def test_one_click_system_init_endpoint_security_and_idempotency(self):
+    def test_one_click_system_init_empty_db_only_and_auto_lock(self):
         client = APIClient()
 
-        # Disabled by default when INIT_SECRET_TOKEN is empty
-        with override_settings(INIT_SECRET_TOKEN=""):
-            resp = client.post("/api/v1/system/init/", {}, format="json")
-            self.assertEqual(resp.status_code, 404)
+        # setUp already created users -> DB is non-empty -> must reject with 403
+        resp_non_empty = client.get("/api/v1/system/init/")
+        self.assertEqual(resp_non_empty.status_code, 403)
 
-        with override_settings(INIT_SECRET_TOKEN="super-secret-init-token"):
-            # Missing or invalid token -> 403
-            resp_bad = client.post(
-                "/api/v1/system/init/",
-                {"token": "wrong-token"},
-                format="json",
-            )
-            self.assertEqual(resp_bad.status_code, 403)
+        # Clear all users to simulate an empty database
+        User.objects.all().delete()
+        self.assertEqual(User.objects.count(), 0)
 
-            # Valid header token -> migrates, creates teacher group & superuser
-            resp_ok = client.post(
-                "/api/v1/system/init/",
-                {
-                    "admin_username": "rootadmin",
-                    "admin_password": "AdminPassword@2026",
-                    "admin_email": "admin@dhuarrow.edu.cn",
-                    "admin_real_name": "超级管理员",
-                },
-                format="json",
-                HTTP_X_INIT_TOKEN="super-secret-init-token",
-            )
-            self.assertEqual(resp_ok.status_code, 200)
-            self.assertEqual(resp_ok.data["status"], "ok")
-            self.assertEqual(resp_ok.data["superuser"], "created")
-            self.assertEqual(resp_ok.data["admin_username"], "rootadmin")
+        # Empty DB -> allowed, creates default admin and returns credentials
+        resp_init = client.get("/api/v1/system/init/")
+        self.assertEqual(resp_init.status_code, 200)
+        self.assertEqual(resp_init.data["status"], "ok")
+        account = resp_init.data["admin_account"]
+        self.assertEqual(account["username"], "admin")
+        self.assertEqual(len(account["password"]), 12)
 
-            admin_user = User.objects.get(username="rootadmin")
-            self.assertTrue(admin_user.is_superuser)
-            self.assertTrue(admin_user.is_staff)
-            self.assertEqual(admin_user.role, User.Role.TEACHER)
-            self.assertTrue(admin_user.check_password("AdminPassword@2026"))
+        admin_user = User.objects.get(username="admin")
+        self.assertTrue(admin_user.is_superuser)
+        self.assertTrue(admin_user.is_staff)
+        self.assertEqual(admin_user.role, User.Role.TEACHER)
+        self.assertTrue(admin_user.check_password(account["password"]))
 
-            # Idempotent second call: does not overwrite existing superuser password
-            resp_again = client.post(
-                "/api/v1/system/init/",
-                {
-                    "admin_username": "rootadmin",
-                    "admin_password": "DifferentPassword@999",
-                },
-                format="json",
-                HTTP_X_INIT_TOKEN="super-secret-init-token",
-            )
-            self.assertEqual(resp_again.status_code, 200)
-            self.assertEqual(resp_again.data["superuser"], "already_exists")
-            admin_user.refresh_from_db()
-            self.assertTrue(admin_user.check_password("AdminPassword@2026"))
+        # Immediately locked once DB is non-empty
+        resp_locked = client.post("/api/v1/system/init/", {}, format="json")
+        self.assertEqual(resp_locked.status_code, 403)

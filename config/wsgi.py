@@ -1,11 +1,16 @@
 """WSGI config for DHUArrow project."""
 import os
 from pathlib import Path
+import sys
 
 from django.core.wsgi import get_wsgi_application
 from dotenv import load_dotenv
 
-env_file = Path(__file__).resolve().parent.parent / ".env"
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+env_file = ROOT_DIR / ".env"
 if env_file.exists():
     load_dotenv(env_file)
 
