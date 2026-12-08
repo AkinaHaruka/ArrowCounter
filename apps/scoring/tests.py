@@ -12,6 +12,7 @@ from django.utils import timezone
 from openpyxl import Workbook, load_workbook
 from rest_framework.test import APIClient
 
+from apps.accounts.crypto import encrypt_auth_payload
 from apps.accounts.models import User
 from apps.accounts.services import grant_teacher_role
 from apps.classes.models import ArcheryClass, ArcheryTask, ClassMembership
@@ -62,7 +63,10 @@ class ArcherySystemAPITestCase(TestCase):
     def _login(self, username: str, password: str) -> dict:
         resp = self.client.post(
             "/api/v1/auth/login/",
-            {"username": username, "password": password},
+            {
+                "username": username,
+                "encrypted_payload": encrypt_auth_payload({"username": username, "password": password}),
+            },
             format="json",
         )
         self.assertEqual(resp.status_code, 200, resp.data)
@@ -82,10 +86,42 @@ class ArcherySystemAPITestCase(TestCase):
             )
 
     def test_auth_login_refresh_change_password_and_permissions(self):
-        # Wrong password rejected with 401
+        # Public key endpoint returns ECDH P-256 SPKI key
+        pk_resp = self.client.get("/api/v1/auth/public-key/")
+        self.assertEqual(pk_resp.status_code, 200)
+        self.assertEqual(pk_resp.data["algorithm"], "ECDH-P256-AES256GCM")
+        pub_key_b64 = pk_resp.data["public_key"]
+
+        # Plaintext password login strictly rejected with 400
+        plain_resp = self.client.post(
+            "/api/v1/auth/login/",
+            {"username": "20260001", "password": "StudentA@2026"},
+            format="json",
+        )
+        self.assertEqual(plain_resp.status_code, 400)
+
+        # Tampered ciphertext rejected with 400
+        enc_good = encrypt_auth_payload({"username": "20260001", "password": "StudentA@2026"}, pub_key_b64)
+        enc_tampered = {**enc_good, "ct": enc_good["ct"][:-4] + "AAAA"}
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/auth/login/",
+                {"username": "20260001", "encrypted_payload": enc_tampered},
+                format="json",
+            ).status_code,
+            400,
+        )
+
+        # Wrong password (encrypted) rejected with 401
         bad = self.client.post(
             "/api/v1/auth/login/",
-            {"username": "20260001", "password": "WrongPassword1"},
+            {
+                "username": "20260001",
+                "encrypted_payload": encrypt_auth_payload(
+                    {"username": "20260001", "password": "WrongPassword1"},
+                    pub_key_b64,
+                ),
+            },
             format="json",
         )
         self.assertEqual(bad.status_code, 401)
@@ -120,21 +156,39 @@ class ArcherySystemAPITestCase(TestCase):
         login_flag = self._login("20260001", "StudentA@2026")
         self.assertTrue(login_flag["must_change_password"])
 
-        # Wrong old password rejected
+        # Plaintext change-password strictly rejected with 400
+        plain_change = stu_client.post(
+            "/api/v1/auth/change-password/",
+            {"old_password": "StudentA@2026", "new_password": "NewStrong@2026"},
+            format="json",
+        )
+        self.assertEqual(plain_change.status_code, 400)
+
+        # Wrong old password (encrypted) rejected
         wrong_old = stu_client.post(
             "/api/v1/auth/change-password/",
-            {"old_password": "BadOldPassword", "new_password": "NewStrong@2026"},
+            {
+                "encrypted_payload": encrypt_auth_payload(
+                    {"old_password": "BadOldPassword", "new_password": "NewStrong@2026"},
+                    pub_key_b64,
+                )
+            },
             format="json",
         )
         self.assertEqual(wrong_old.status_code, 400)
 
-        # Valid password change clears must_change_password
+        # Valid encrypted password change clears must_change_password
         ok_change = stu_client.post(
             "/api/v1/auth/change-password/",
             {
-                "old_password": "StudentA@2026",
-                "new_password": "NewStrong@2026",
-                "confirm_password": "NewStrong@2026",
+                "encrypted_payload": encrypt_auth_payload(
+                    {
+                        "old_password": "StudentA@2026",
+                        "new_password": "NewStrong@2026",
+                        "confirm_password": "NewStrong@2026",
+                    },
+                    pub_key_b64,
+                )
             },
             format="json",
         )
@@ -144,7 +198,13 @@ class ArcherySystemAPITestCase(TestCase):
         # Old password fails, new password succeeds
         old_try = self.client.post(
             "/api/v1/auth/login/",
-            {"username": "20260001", "password": "StudentA@2026"},
+            {
+                "username": "20260001",
+                "encrypted_payload": encrypt_auth_payload(
+                    {"username": "20260001", "password": "StudentA@2026"},
+                    pub_key_b64,
+                ),
+            },
             format="json",
         )
         self.assertEqual(old_try.status_code, 401)
@@ -255,7 +315,10 @@ class ArcherySystemAPITestCase(TestCase):
         self.assertEqual(
             self.client.post(
                 "/api/v1/auth/login/",
-                {"username": "20265001", "password": init_pwd},
+                {
+                    "username": "20265001",
+                    "encrypted_payload": encrypt_auth_payload({"username": "20265001", "password": init_pwd}),
+                },
                 format="json",
             ).status_code,
             401,

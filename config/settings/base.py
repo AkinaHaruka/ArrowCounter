@@ -248,6 +248,13 @@ SPECTACULAR_SETTINGS = {
 PROXY_QR_EXPIRE_SECONDS = int(os.getenv("PROXY_QR_EXPIRE_SECONDS", "300"))
 EXPORT_LINK_EXPIRE_SECONDS = int(os.getenv("EXPORT_LINK_EXPIRE_SECONDS", "180"))
 
+# Strictly require encrypted password payloads by default (set True only for legacy CLI debugging)
+AUTH_ALLOW_PLAINTEXT_PASSWORD = os.getenv("AUTH_ALLOW_PLAINTEXT_PASSWORD", "False").lower() in (
+    "1",
+    "true",
+    "yes",
+)
+
 # CORS (Cloudflare Pages / Mobile H5 SPA cross-origin support)
 CORS_ALLOWED_ORIGINS = [
     origin.strip().rstrip("/")

@@ -1,11 +1,13 @@
 import { apiRequest, clearTokens, saveTokens } from '@/lib/api';
+import { encryptAuthPayload } from '@/lib/crypto';
 import type { LoginResponse, UserProfile } from '@/types';
 
 export async function loginWithPassword(username: string, password: string): Promise<LoginResponse> {
+  const encrypted_payload = await encryptAuthPayload({ username, password });
   const res = await apiRequest<LoginResponse>('/auth/login/', {
     method: 'POST',
     auth: false,
-    body: { username, password },
+    body: { username, encrypted_payload },
   });
   saveTokens(res.access, res.refresh);
   return res;
@@ -16,9 +18,10 @@ export async function changePassword(payload: {
   new_password: string;
   confirm_password: string;
 }): Promise<{ detail: string; must_change_password: boolean; user: UserProfile }> {
+  const encrypted_payload = await encryptAuthPayload(payload);
   return apiRequest('/auth/change-password/', {
     method: 'POST',
-    body: payload,
+    body: { encrypted_payload },
   });
 }
 

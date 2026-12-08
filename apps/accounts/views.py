@@ -6,6 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenRefreshView
 
+from .crypto import get_server_public_key_payload
 from .serializers import ChangePasswordSerializer, LoginSerializer, UserProfileSerializer
 from .services import (
     authenticate_account,
@@ -14,6 +15,17 @@ from .services import (
     issue_tokens_for_user,
     save_user_avatar,
 )
+
+
+class AuthPublicKeyView(APIView):
+    """Return server ECDH (P-256) public key for client-side password encryption."""
+
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+
+    @extend_schema(summary="获取登录/改密传输加密公钥（ECDH P-256）")
+    def get(self, _request):
+        return Response(get_server_public_key_payload(), status=status.HTTP_200_OK)
 
 
 class LoginView(APIView):
