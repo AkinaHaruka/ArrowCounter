@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
+  AlertTriangle,
   ChevronRight,
   Copy,
   Download,
@@ -8,6 +9,7 @@ import {
   KeyRound,
   Plus,
   ShieldCheck,
+  Trash2,
   Upload,
   UserMinus,
 } from 'lucide-react';
@@ -17,10 +19,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
-import { Textarea } from '@/components/ui/input';
+import { Input, Textarea } from '@/components/ui/input';
 import { SegmentedTabs } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import {
+  disbandClass,
   downloadRosterTemplate,
   getClassDetail,
   getClassRankings,
@@ -60,6 +63,11 @@ export function ClassDetailPage() {
   // Reset password result dialog
   const [resetResult, setResetResult] = useState<ResetPasswordResponse | null>(null);
   const [resettingId, setResettingId] = useState<number | null>(null);
+
+  // Disband class confirmation dialog
+  const [disbandOpen, setDisbandOpen] = useState(false);
+  const [disbandConfirmName, setDisbandConfirmName] = useState('');
+  const [disbanding, setDisbanding] = useState(false);
 
   const loadAll = useCallback(async () => {
     if (!classId) return;
@@ -152,6 +160,21 @@ export function ClassDetailPage() {
       toast.success('新密码已复制');
     } catch {
       toast.info(`新密码：${pwd}`);
+    }
+  };
+
+  const handleDisbandClass = async () => {
+    if (!cls || disbanding) return;
+    setDisbanding(true);
+    try {
+      const res = await disbandClass(cls.id);
+      setDisbandOpen(false);
+      toast.success(
+        `班级已解散，已清理 ${res.deleted_tasks} 个任务与 ${res.deleted_sessions} 条成绩记录`
+      );
+      navigate('/classes', { replace: true });
+    } finally {
+      setDisbanding(false);
     }
   };
 
@@ -389,6 +412,31 @@ export function ClassDetailPage() {
             )}
           </div>
         )}
+        {/* 教师危险操作区：解散班级 */}
+        {cls.is_owner && (
+          <Card className="border-rose-200 bg-rose-50/40">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-rose-700">解散班级</p>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-rose-600/85">
+                  永久删除本班级及所有班级任务、考试与关联成绩记录（不影响学生账号及自由练习）
+                </p>
+              </div>
+              <Button
+                variant="destructive"
+                size="sm"
+                className="shrink-0"
+                onClick={() => {
+                  setDisbandConfirmName('');
+                  setDisbandOpen(true);
+                }}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                解散班级
+              </Button>
+            </div>
+          </Card>
+        )}
       </main>
 
       {/* 批量导入学生弹窗 */}
@@ -487,6 +535,50 @@ export function ClassDetailPage() {
             </div>
           </div>
         )}
+      </Dialog>
+      {/* 解散班级危险确认弹窗 */}
+      <Dialog
+        open={disbandOpen}
+        onClose={() => !disbanding && setDisbandOpen(false)}
+        title="确认解散班级"
+      >
+        <div className="space-y-4">
+          <div className="flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 p-3.5 text-rose-700">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+            <div className="space-y-1 text-xs leading-relaxed">
+              <p className="font-extrabold">此操作不可恢复，将永久删除：</p>
+              <p>• 班级「{cls.name}」及全部花名册成员关系（{cls.member_count} 人）</p>
+              <p>• 该班级发布的全部任务与考试（{tasks.length} 项）</p>
+              <p>• 所有归属于该班级及任务/考试的学生射箭成绩记录</p>
+              <p className="pt-1 text-rose-600/90">注：学生账号本人及其自由练习记录将被保留。</p>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-slate-700">
+              请输入班级名称 <span className="font-bold text-rose-600">{cls.name}</span> 以确认解散
+            </label>
+            <Input
+              value={disbandConfirmName}
+              onChange={(e) => setDisbandConfirmName(e.target.value)}
+              placeholder={`输入：${cls.name}`}
+              disabled={disbanding}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <Button variant="secondary" disabled={disbanding} onClick={() => setDisbandOpen(false)}>
+              取消
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={disbanding || disbandConfirmName.trim() !== cls.name}
+              onClick={handleDisbandClass}
+            >
+              {disbanding ? '解散中...' : '永久解散班级'}
+            </Button>
+          </div>
+        </div>
       </Dialog>
     </MobileFrame>
   );

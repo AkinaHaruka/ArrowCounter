@@ -33,7 +33,6 @@ class UserAdmin(BaseUserAdmin):
                     "real_name",
                     "student_no",
                     "nickname",
-                    "avatar_url",
                     "must_change_password",
                     "created_at",
                     "updated_at",

@@ -6,14 +6,6 @@ from .crypto import decrypt_auth_payload
 from .models import User
 
 
-def _resolve_avatar_url(avatar_url: str, request) -> str:
-    if not avatar_url:
-        return ""
-    if avatar_url.startswith("/") and request is not None:
-        return request.build_absolute_uri(avatar_url)
-    return avatar_url
-
-
 class EncryptedPayloadSerializer(serializers.Serializer):
     v = serializers.IntegerField(required=False, default=1)
     epk = serializers.CharField(help_text="客户端临时 P-256 SPKI 公钥（Base64）")
@@ -130,7 +122,6 @@ class ChangePasswordSerializer(serializers.Serializer):
 class UserBriefSerializer(serializers.ModelSerializer):
     display_name = serializers.CharField(read_only=True)
     social_name = serializers.CharField(read_only=True)
-    avatar_url = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -142,12 +133,8 @@ class UserBriefSerializer(serializers.ModelSerializer):
             "nickname",
             "display_name",
             "social_name",
-            "avatar_url",
         ]
         read_only_fields = fields
-
-    def get_avatar_url(self, obj: User) -> str:
-        return _resolve_avatar_url(obj.avatar_url, self.context.get("request"))
 
 
 class UserProfileSerializer(serializers.ModelSerializer):
@@ -168,7 +155,6 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "nickname",
             "display_name",
             "social_name",
-            "avatar_url",
             "must_change_password",
             "profile_completed",
             "joined_class_count",
@@ -179,6 +165,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "id",
             "username",
             "role",
+            "real_name",
             "student_no",
             "display_name",
             "social_name",
@@ -188,11 +175,6 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "managed_class_count",
             "created_at",
         ]
-
-    def to_representation(self, instance: User):
-        data = super().to_representation(instance)
-        data["avatar_url"] = _resolve_avatar_url(instance.avatar_url, self.context.get("request"))
-        return data
 
     def get_joined_class_count(self, obj: User) -> int:
         if hasattr(obj, "class_memberships"):
@@ -209,15 +191,3 @@ class UserProfileSerializer(serializers.ModelSerializer):
 
     def validate_nickname(self, value: str) -> str:
         return value.strip()
-
-    def validate_avatar_url(self, value: str) -> str:
-        cleaned = (value or "").strip()
-        if not cleaned:
-            return ""
-        if not (
-            cleaned.startswith("https://")
-            or cleaned.startswith("http://")
-            or cleaned.startswith("/media/")
-        ):
-            raise serializers.ValidationError("头像地址格式无效。")
-        return cleaned

@@ -193,12 +193,6 @@ STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 WHITENOISE_USE_FINDERS = True
 
-MEDIA_URL = "/media/"
-MEDIA_ROOT = Path("/tmp/media") if IS_VERCEL else BASE_DIR / "media"
-
-# 头像上传限制（默认最大 2MB）
-MAX_AVATAR_UPLOAD_BYTES = 2 * 1024 * 1024
-
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # Django REST Framework (Stateless JWT)
@@ -208,6 +202,7 @@ REST_FRAMEWORK = {
     ),
     "DEFAULT_PERMISSION_CLASSES": (
         "rest_framework.permissions.IsAuthenticated",
+        "apps.common.permissions.IsPasswordChanged",
     ),
     "DEFAULT_PAGINATION_CLASS": "apps.common.pagination.StandardPageNumberPagination",
     "PAGE_SIZE": 20,

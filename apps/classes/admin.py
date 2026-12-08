@@ -67,6 +67,11 @@ class ClassMembershipAdmin(admin.ModelAdmin):
             return qs
         return qs.filter(archery_class__teacher=request.user)
 
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "archery_class" and not request.user.is_superuser:
+            kwargs["queryset"] = ArcheryClass.objects.filter(teacher=request.user)
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
 
 @admin.register(ArcheryTask)
 class ArcheryTaskAdmin(admin.ModelAdmin):

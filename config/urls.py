@@ -1,6 +1,4 @@
 """Root URL configuration for DHUArrow."""
-from django.conf import settings
-from django.conf.urls.static import static
 from django.contrib import admin
 from django.db import connection
 from django.http import JsonResponse
@@ -39,6 +37,3 @@ urlpatterns = [
     path("api/v1/", include("apps.classes.urls")),
     path("api/v1/", include("apps.scoring.urls")),
 ]
-
-if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

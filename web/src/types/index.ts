@@ -8,7 +8,6 @@ export interface UserBrief {
   nickname: string;
   display_name: string;
   social_name: string;
-  avatar_url: string;
 }
 
 export interface UserProfile extends UserBrief {

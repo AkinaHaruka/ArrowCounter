@@ -84,6 +84,20 @@ class ClassMemberSerializer(serializers.ModelSerializer):
             "completed_tasks_count",
         ]
 
+        read_only_fields = fields
+
+    def to_representation(self, instance: ClassMembership):
+        data = super().to_representation(instance)
+        request = self.context.get("request")
+        is_owner_teacher = bool(
+            request
+            and request.user.is_authenticated
+            and (request.user.is_superuser or instance.archery_class.teacher_id == request.user.id)
+        )
+        if not is_owner_teacher:
+            data.pop("must_change_password", None)
+        return data
+
     def get_completed_tasks_count(self, obj: ClassMembership) -> int:
         from apps.scoring.models import ScoringSession
 

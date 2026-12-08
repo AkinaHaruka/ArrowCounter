@@ -3,13 +3,14 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
-from rest_framework import permissions, status, viewsets
+from rest_framework import mixins, permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.classes.models import ArcheryTask, ClassMembership
 from apps.common.exceptions import BusinessError
+from apps.common.permissions import IsPasswordChanged
 
 from .models import ProxyInviteToken, ScoringSession
 from .serializers import (
@@ -27,11 +28,21 @@ from .services.proxy_service import bind_scorer_by_token, issue_proxy_token
 from .services.rankings import build_user_stats
 
 
-class ScoringSessionViewSet(viewsets.ModelViewSet):
-    """Manage archery scoring sessions, proxy QR lock, real-time score saving, deletion, and settlement."""
+class ScoringSessionViewSet(
+    mixins.CreateModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.ListModelMixin,
+    mixins.DestroyModelMixin,
+    viewsets.GenericViewSet,
+):
+    """Manage archery scoring sessions, proxy QR lock, real-time score saving, deletion, and settlement.
+
+    Direct PUT/PATCH on /sessions/{id}/ is intentionally disabled so all score mutations
+    must go through /scores/ or /complete/ with full anti-cheat & server-side calculation.
+    """
 
     http_method_names = ["get", "post", "put", "patch", "delete", "head", "options"]
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsPasswordChanged]
 
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
@@ -430,7 +441,7 @@ class ScoringSessionViewSet(viewsets.ModelViewSet):
 class UserStatsView(APIView):
     """Personal archery career statistics and recent trend."""
 
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsPasswordChanged]
 
     @extend_schema(responses={200: dict})
     def get(self, request):

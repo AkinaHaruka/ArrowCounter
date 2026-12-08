@@ -629,39 +629,24 @@ class ArcherySystemAPITestCase(TestCase):
         self.assertEqual(cls_rank.status_code, 200)
         self.assertEqual(cls_rank.data["total_students"], 2)
 
-    def test_custom_avatar_upload_and_teacher_sees_real_name_and_student_no(self):
-        tmp_media = tempfile.mkdtemp()
-        try:
-            with override_settings(MEDIA_ROOT=tmp_media):
-                teacher_client = self._auth_client(self.teacher_tokens["access"])
-                stu_client = self._auth_client(self.student_a_tokens["access"])
+    def test_nickname_isolation_teacher_sees_real_name_and_student_no(self):
+        teacher_client = self._auth_client(self.teacher_tokens["access"])
+        stu_client = self._auth_client(self.student_a_tokens["access"])
 
-                cls_resp = teacher_client.post("/api/v1/classes/", {"name": "实名核验班"}, format="json")
-                class_id = cls_resp.data["id"]
-                self._enroll_students(class_id, [self.student_a])
+        cls_resp = teacher_client.post("/api/v1/classes/", {"name": "实名核验班"}, format="json")
+        class_id = cls_resp.data["id"]
+        self._enroll_students(class_id, [self.student_a])
 
-                stu_client.put("/api/v1/users/me/", {"nickname": "神箭手小风"}, format="json")
+        me_resp = stu_client.put("/api/v1/users/me/", {"nickname": "神箭手小风"}, format="json")
+        self.assertEqual(me_resp.status_code, 200)
+        self.assertEqual(me_resp.data["social_name"], "神箭手小风")
+        self.assertNotIn("avatar_url", me_resp.data)
 
-                bad_file = SimpleUploadedFile("fake.jpg", b"not-an-image", content_type="image/jpeg")
-                self.assertEqual(
-                    stu_client.post("/api/v1/users/me/avatar/", {"file": bad_file}, format="multipart").status_code,
-                    400,
-                )
-
-                png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
-                good_file = SimpleUploadedFile("avatar.png", png_bytes, content_type="image/png")
-                up_resp = stu_client.post("/api/v1/users/me/avatar/", {"file": good_file}, format="multipart")
-                self.assertEqual(up_resp.status_code, 200)
-                self.assertEqual(up_resp.data["social_name"], "神箭手小风")
-                self.assertIn("/media/avatars/user_", up_resp.data["avatar_url"])
-
-                members_resp = teacher_client.get(f"/api/v1/classes/{class_id}/members/")
-                member = members_resp.data["results"][0]
-                self.assertEqual(member["real_name"], "张小明")
-                self.assertEqual(member["student_no"], "20260001")
-                self.assertNotIn("nickname", member)
-        finally:
-            shutil.rmtree(tmp_media, ignore_errors=True)
+        members_resp = teacher_client.get(f"/api/v1/classes/{class_id}/members/")
+        member = members_resp.data["results"][0]
+        self.assertEqual(member["real_name"], "张小明")
+        self.assertEqual(member["student_no"], "20260001")
+        self.assertNotIn("nickname", member)
 
     def test_delete_free_session_block_task_session_and_task_cascade_delete(self):
         teacher_client = self._auth_client(self.teacher_tokens["access"])
@@ -781,3 +766,178 @@ class ArcherySystemAPITestCase(TestCase):
         # Immediately locked once DB is non-empty
         resp_locked = client.post("/api/v1/system/init/", {}, format="json")
         self.assertEqual(resp_locked.status_code, 403)
+
+    def test_multi_teacher_isolation_and_disband_class(self):
+        teacher2 = User.objects.create_user(
+            username="teacher02",
+            password="Teacher2@2026",
+            role=User.Role.TEACHER,
+            real_name="李教练",
+            student_no="T002",
+        )
+        t1_client = self._auth_client(self.teacher_tokens["access"])
+        t2_tokens = self._login("teacher02", "Teacher2@2026")
+        t2_client = self._auth_client(t2_tokens["access"])
+        stu_a_client = self._auth_client(self.student_a_tokens["access"])
+        stu_b_client = self._auth_client(self.student_b_tokens["access"])
+
+        # Teacher 1 creates Class A + Task A + Session A
+        cls_a_id = t1_client.post("/api/v1/classes/", {"name": "王教练一班"}, format="json").data["id"]
+        self._enroll_students(cls_a_id, [self.student_a])
+        task_a_id = t1_client.post(
+            "/api/v1/tasks/",
+            {
+                "class_id": cls_a_id,
+                "title": "一班测验",
+                "task_type": "practice",
+                "distance": 18,
+                "total_ends": 1,
+                "arrows_per_end": 3,
+            },
+            format="json",
+        ).data["id"]
+        sess_a_id = stu_a_client.post("/api/v1/sessions/", {"task_id": task_a_id}, format="json").data["id"]
+        free_a_id = stu_a_client.post(
+            "/api/v1/sessions/",
+            {"scoring_mode": "self", "distance": 18, "total_ends": 1, "arrows_per_end": 3},
+            format="json",
+        ).data["id"]
+
+        # Teacher 2 creates Class B + Task B + Session B
+        cls_b_id = t2_client.post("/api/v1/classes/", {"name": "李教练二班"}, format="json").data["id"]
+        self._enroll_students(cls_b_id, [self.student_b])
+        task_b_id = t2_client.post(
+            "/api/v1/tasks/",
+            {
+                "class_id": cls_b_id,
+                "title": "二班测验",
+                "task_type": "practice",
+                "distance": 18,
+                "total_ends": 1,
+                "arrows_per_end": 3,
+            },
+            format="json",
+        ).data["id"]
+        sess_b_id = stu_b_client.post("/api/v1/sessions/", {"task_id": task_b_id}, format="json").data["id"]
+
+        # Teacher 2 only sees Class B, never Class A
+        t2_classes = t2_client.get("/api/v1/classes/").data["results"]
+        self.assertEqual([c["id"] for c in t2_classes], [cls_b_id])
+
+        # Teacher 2 cannot access, modify, import, reset password, or disband Class A
+        self.assertEqual(t2_client.get(f"/api/v1/classes/{cls_a_id}/").status_code, 404)
+        self.assertEqual(t2_client.patch(f"/api/v1/classes/{cls_a_id}/", {"name": "越权"}, format="json").status_code, 404)
+        self.assertEqual(t2_client.delete(f"/api/v1/classes/{cls_a_id}/").status_code, 404)
+        self.assertEqual(t2_client.get(f"/api/v1/classes/{cls_a_id}/members/").status_code, 404)
+        self.assertEqual(
+            t2_client.post(f"/api/v1/classes/{cls_a_id}/import-students/", {"text": "20269999 越权生"}, format="json").status_code,
+            404,
+        )
+        self.assertEqual(
+            t2_client.post(f"/api/v1/classes/{cls_a_id}/members/{self.student_a.id}/reset-password/").status_code,
+            404,
+        )
+        self.assertEqual(t2_client.get(f"/api/v1/classes/{cls_a_id}/rankings/").status_code, 404)
+
+        # Teacher 2 cannot publish task into Class A, nor access/export/delete Task A or Session A
+        self.assertEqual(
+            t2_client.post(
+                "/api/v1/tasks/",
+                {"class_id": cls_a_id, "title": "越权任务", "distance": 18, "total_ends": 1, "arrows_per_end": 3},
+                format="json",
+            ).status_code,
+            400,
+        )
+        self.assertEqual(t2_client.get(f"/api/v1/tasks/{task_a_id}/").status_code, 404)
+        self.assertEqual(t2_client.delete(f"/api/v1/tasks/{task_a_id}/").status_code, 404)
+        self.assertEqual(t2_client.get(f"/api/v1/tasks/{task_a_id}/export/").status_code, 404)
+        self.assertEqual(t2_client.get(f"/api/v1/sessions/{sess_a_id}/").status_code, 404)
+        self.assertEqual(t2_client.post(f"/api/v1/sessions/{sess_a_id}/void/", {"reason": "越权"}, format="json").status_code, 404)
+
+        # Student A cannot disband Class A
+        self.assertEqual(stu_a_client.delete(f"/api/v1/classes/{cls_a_id}/").status_code, 403)
+
+        # Teacher 1 disbands Class A -> cascades class, memberships, tasks, and class-managed sessions
+        disband_resp = t1_client.delete(f"/api/v1/classes/{cls_a_id}/")
+        self.assertEqual(disband_resp.status_code, 200, disband_resp.data)
+        self.assertEqual(disband_resp.data["deleted_tasks"], 1)
+        self.assertEqual(disband_resp.data["deleted_sessions"], 1)
+        self.assertEqual(disband_resp.data["removed_members"], 1)
+
+        self.assertFalse(ArcheryClass.objects.filter(pk=cls_a_id).exists())
+        self.assertFalse(ClassMembership.objects.filter(archery_class_id=cls_a_id).exists())
+        self.assertFalse(ArcheryTask.objects.filter(pk=task_a_id).exists())
+        self.assertFalse(ScoringSession.objects.filter(pk=sess_a_id).exists())
+
+        # Student A account + free-practice session preserved; Teacher 2's Class B untouched
+        self.assertTrue(User.objects.filter(pk=self.student_a.id).exists())
+        self.assertTrue(ScoringSession.objects.filter(pk=free_a_id).exists())
+        self.assertTrue(ArcheryClass.objects.filter(pk=cls_b_id).exists())
+        self.assertTrue(ArcheryTask.objects.filter(pk=task_b_id).exists())
+        self.assertTrue(ScoringSession.objects.filter(pk=sess_b_id).exists())
+        self.assertTrue(User.objects.filter(pk=teacher2.id).exists())
+
+    def test_api_security_hardening_no_mass_assignment_or_bypass(self):
+        teacher_client = self._auth_client(self.teacher_tokens["access"])
+        stu_a_client = self._auth_client(self.student_a_tokens["access"])
+
+        # 1. Direct PUT/PATCH on /sessions/{id}/ is strictly disabled (405)
+        sess_resp = stu_a_client.post(
+            "/api/v1/sessions/",
+            {"scoring_mode": "self", "distance": 18, "total_ends": 1, "arrows_per_end": 3},
+            format="json",
+        )
+        sess_id = sess_resp.data["id"]
+        self.assertEqual(
+            stu_a_client.patch(
+                f"/api/v1/sessions/{sess_id}/",
+                {"total_score": 300, "status": "completed", "converted_grade": "100.00"},
+                format="json",
+            ).status_code,
+            405,
+        )
+        self.assertEqual(
+            stu_a_client.put(
+                f"/api/v1/sessions/{sess_id}/",
+                {"total_score": 300, "status": "completed"},
+                format="json",
+            ).status_code,
+            405,
+        )
+        session_obj = ScoringSession.objects.get(pk=sess_id)
+        self.assertEqual(session_obj.total_score, 0)
+        self.assertEqual(session_obj.status, ScoringSession.Status.IN_PROGRESS)
+
+        # 2. Student cannot overwrite official real_name via /users/me/
+        stu_a_client.patch(
+            "/api/v1/users/me/",
+            {"real_name": "篡改姓名", "role": "teacher", "student_no": "99999999", "nickname": "合规昵称"},
+            format="json",
+        )
+        self.student_a.refresh_from_db()
+        self.assertEqual(self.student_a.real_name, "张小明")
+        self.assertEqual(self.student_a.role, User.Role.STUDENT)
+        self.assertEqual(self.student_a.student_no, "20260001")
+        self.assertEqual(self.student_a.nickname, "合规昵称")
+
+        # 3. must_change_password=True is enforced at API level (only GET /users/me/ & change-password allowed)
+        self.student_a.must_change_password = True
+        self.student_a.save(update_fields=["must_change_password"])
+        self.assertEqual(stu_a_client.get("/api/v1/users/me/").status_code, 200)
+        self.assertEqual(stu_a_client.get("/api/v1/classes/").status_code, 403)
+        self.assertEqual(stu_a_client.post("/api/v1/sessions/", {"scoring_mode": "self"}, format="json").status_code, 403)
+        self.assertEqual(stu_a_client.patch("/api/v1/users/me/", {"nickname": "拦截"}, format="json").status_code, 403)
+
+        self.student_a.must_change_password = False
+        self.student_a.save(update_fields=["must_change_password"])
+        self.assertEqual(stu_a_client.get("/api/v1/classes/").status_code, 200)
+
+        # 4. Class member list hides must_change_password from students, keeps it for owner teacher
+        cls_id = teacher_client.post("/api/v1/classes/", {"name": "脱敏测试班"}, format="json").data["id"]
+        self._enroll_students(cls_id, [self.student_a, self.student_b])
+
+        teacher_members = teacher_client.get(f"/api/v1/classes/{cls_id}/members/").data["results"]
+        self.assertIn("must_change_password", teacher_members[0])
+
+        student_members = stu_a_client.get(f"/api/v1/classes/{cls_id}/members/").data["results"]
+        self.assertNotIn("must_change_password", student_members[0])

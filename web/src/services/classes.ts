@@ -29,6 +29,17 @@ export function createClass(payload: {
   });
 }
 
+export function disbandClass(classId: number): Promise<{
+  detail: string;
+  deleted_tasks: number;
+  deleted_sessions: number;
+  removed_members: number;
+}> {
+  return apiRequest(`/classes/${classId}/`, {
+    method: 'DELETE',
+  });
+}
+
 export function listClassMembers(
   classId: number,
   search?: string

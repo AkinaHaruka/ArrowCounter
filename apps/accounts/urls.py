@@ -7,7 +7,6 @@ from .views import (
     CurrentUserView,
     LoginView,
     StatelessTokenRefreshView,
-    UserAvatarUploadView,
 )
 
 urlpatterns = [
@@ -16,5 +15,4 @@ urlpatterns = [
     path("auth/token/refresh/", StatelessTokenRefreshView.as_view(), name="token-refresh"),
     path("auth/change-password/", ChangePasswordView.as_view(), name="auth-change-password"),
     path("users/me/", CurrentUserView.as_view(), name="current-user"),
-    path("users/me/avatar/", UserAvatarUploadView.as_view(), name="user-avatar-upload"),
 ]

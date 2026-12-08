@@ -25,12 +25,6 @@ class User(AbstractUser):
         db_index=True,
     )
     nickname = models.CharField("昵称", max_length=64, blank=True)
-    avatar_url = models.CharField(
-        "头像地址",
-        max_length=500,
-        blank=True,
-        help_text="支持相对路径 /media/avatars/...（自动适配当前域名）或完整图片 URL。",
-    )
     must_change_password = models.BooleanField(
         "首次登录需修改密码",
         default=False,

@@ -81,17 +81,9 @@ export function HomePage() {
             onClick={() => navigate('/profile')}
             className="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer"
           >
-            {user?.avatar_url ? (
-              <img
-                src={user.avatar_url}
-                alt="avatar"
-                className="h-12 w-12 shrink-0 rounded-full border-2 border-amber-400/90 object-cover"
-              />
-            ) : (
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-amber-400/90 bg-amber-400 text-lg font-extrabold text-[#16324F]">
-                {(user?.social_name || '箭')[0]}
-              </div>
-            )}
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-amber-400/90 bg-amber-400 text-lg font-extrabold text-[#16324F]">
+              {(user?.social_name || '箭')[0]}
+            </div>
             <div className="min-w-0">
               <p className="truncate text-lg font-extrabold leading-tight">
                 {user?.social_name || '射箭手'}

@@ -1,10 +1,11 @@
-"""Views for password login, JWT refresh, password change, profile, and avatar upload."""
+"""Views for password login, JWT refresh, password change, and user profile."""
 from drf_spectacular.utils import extend_schema
 from rest_framework import generics, permissions, status
-from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenRefreshView
+
+from apps.common.permissions import IsPasswordChanged
 
 from .crypto import get_server_public_key_payload
 from .serializers import ChangePasswordSerializer, LoginSerializer, UserProfileSerializer
@@ -13,7 +14,6 @@ from .services import (
     change_user_password,
     delete_user_account,
     issue_tokens_for_user,
-    save_user_avatar,
 )
 
 
@@ -90,7 +90,12 @@ class CurrentUserView(generics.RetrieveUpdateDestroyAPIView):
     """Get, update, or permanently cancel/delete the authenticated user's account."""
 
     serializer_class = UserProfileSerializer
-    permission_classes = [permissions.IsAuthenticated]
+
+    def get_permissions(self):
+        # Allow GET /users/me/ when must_change_password=True so the frontend can inspect the flag
+        if self.request.method in permissions.SAFE_METHODS:
+            return [permissions.IsAuthenticated()]
+        return [permissions.IsAuthenticated(), IsPasswordChanged()]
 
     def get_object(self):
         return self.request.user
@@ -101,20 +106,3 @@ class CurrentUserView(generics.RetrieveUpdateDestroyAPIView):
     def destroy(self, request, *args, **kwargs):
         delete_user_account(request.user)
         return Response(status=status.HTTP_204_NO_CONTENT)
-
-
-class UserAvatarUploadView(APIView):
-    """Upload custom avatar image via multipart/form-data."""
-
-    permission_classes = [permissions.IsAuthenticated]
-    parser_classes = [MultiPartParser, FormParser]
-
-    @extend_schema(
-        request={"multipart/form-data": {"type": "object", "properties": {"file": {"type": "string", "format": "binary"}}}},
-        responses={200: UserProfileSerializer},
-    )
-    def post(self, request):
-        uploaded_file = request.FILES.get("file") or request.FILES.get("avatar")
-        save_user_avatar(request.user, uploaded_file)
-        serializer = UserProfileSerializer(request.user, context={"request": request})
-        return Response(serializer.data, status=status.HTTP_200_OK)

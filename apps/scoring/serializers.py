@@ -103,6 +103,7 @@ class ScoringSessionListSerializer(serializers.ModelSerializer):
             "completed_at",
             "created_at",
         ]
+        read_only_fields = fields
 
     def get_can_delete(self, obj: ScoringSession) -> bool:
         request = self.context.get("request")
@@ -158,6 +159,7 @@ class ScoringSessionDetailSerializer(ScoringSessionListSerializer):
             "active_proxy_qr",
             "updated_at",
         ]
+        read_only_fields = fields
 
     def get_can_edit(self, obj: ScoringSession) -> bool:
         request = self.context.get("request")

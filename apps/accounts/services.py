@@ -1,13 +1,9 @@
-"""Account authentication, password lifecycle, avatar upload, and Admin role helpers."""
-import logging
+"""Account authentication, password lifecycle, and Admin role helpers."""
 import secrets
-import uuid
 
-from django.conf import settings
 from django.contrib.auth.models import Group, Permission
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.core.files.storage import default_storage
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -16,10 +12,6 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from apps.common.exceptions import BusinessError
 
 from .models import User
-
-logger = logging.getLogger(__name__)
-
-AVATAR_SUBDIR = "avatars"
 
 # Unambiguous random password character sets (excluding 0, O, o, 1, I, l)
 _PWD_UPPER = "ABCDEFGHJKLMNPQRSTUVWXYZ"
@@ -96,58 +88,6 @@ def reset_student_password(student: User) -> str:
     return new_password
 
 
-def _detect_image_extension(header_bytes: bytes) -> str | None:
-    """Detect common image formats from magic bytes without requiring Pillow."""
-    if header_bytes.startswith(b"\xff\xd8\xff"):
-        return ".jpg"
-    if header_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
-        return ".png"
-    if header_bytes.startswith((b"GIF87a", b"GIF89a")):
-        return ".gif"
-    if len(header_bytes) >= 12 and header_bytes[:4] == b"RIFF" and header_bytes[8:12] == b"WEBP":
-        return ".webp"
-    return None
-
-
-def save_user_avatar(user: User, uploaded_file) -> str:
-    """Validate and persist an uploaded avatar image; store relative media path for domain portability."""
-    if not uploaded_file:
-        raise BusinessError("请选择要上传的头像图片。", code="missing_avatar_file", status_code=400)
-
-    max_bytes = getattr(settings, "MAX_AVATAR_UPLOAD_BYTES", 2 * 1024 * 1024)
-    if uploaded_file.size > max_bytes:
-        raise BusinessError("头像图片大小不能超过 2MB。", code="avatar_too_large", status_code=400)
-
-    header = uploaded_file.read(16)
-    uploaded_file.seek(0)
-    ext = _detect_image_extension(header)
-    if not ext:
-        raise BusinessError(
-            "仅支持 JPG、PNG、WEBP 或 GIF 格式的图片。",
-            code="unsupported_avatar_format",
-            status_code=400,
-        )
-
-    old_avatar_url = user.avatar_url or ""
-    filename = f"{AVATAR_SUBDIR}/user_{user.id}_{uuid.uuid4().hex[:12]}{ext}"
-    saved_path = default_storage.save(filename, uploaded_file)
-    relative_url = default_storage.url(saved_path)
-
-    user.avatar_url = relative_url
-    user.save(update_fields=["avatar_url", "updated_at"])
-
-    media_prefix = f"{settings.MEDIA_URL}{AVATAR_SUBDIR}/"
-    if old_avatar_url.startswith(media_prefix):
-        old_rel_path = old_avatar_url[len(settings.MEDIA_URL):]
-        if old_rel_path != saved_path and default_storage.exists(old_rel_path):
-            try:
-                default_storage.delete(old_rel_path)
-            except OSError:
-                logger.warning("Failed to remove previous avatar file: %s", old_rel_path)
-
-    return relative_url
-
-
 def issue_tokens_for_user(user: User) -> dict:
     """Create stateless SimpleJWT access & refresh tokens."""
     refresh = RefreshToken.for_user(user)
@@ -222,16 +162,6 @@ def delete_user_account(user: User) -> dict:
         scorer_bound_at=None,
         status=ScoringSession.Status.WAITING_SCORER,
     )
-
-    old_avatar_url = user.avatar_url or ""
-    media_prefix = f"{settings.MEDIA_URL}{AVATAR_SUBDIR}/"
-    if old_avatar_url.startswith(media_prefix):
-        old_rel_path = old_avatar_url[len(settings.MEDIA_URL):]
-        if default_storage.exists(old_rel_path):
-            try:
-                default_storage.delete(old_rel_path)
-            except OSError:
-                logger.warning("Failed to delete avatar on account cancellation: %s", old_rel_path)
 
     deleted_classes = ArcheryClass.objects.filter(teacher=user).count()
     deleted_tasks = ArcheryTask.objects.filter(archery_class__teacher=user).count()

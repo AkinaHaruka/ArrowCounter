@@ -134,6 +134,16 @@ class ScoringSessionAdmin(admin.ModelAdmin):
             return qs
         return qs.filter(archery_class__teacher=request.user)
 
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if not request.user.is_superuser:
+            from apps.classes.models import ArcheryClass, ArcheryTask
+
+            if db_field.name == "archery_class":
+                kwargs["queryset"] = ArcheryClass.objects.filter(teacher=request.user)
+            elif db_field.name == "task":
+                kwargs["queryset"] = ArcheryTask.objects.filter(archery_class__teacher=request.user)
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
 
 @admin.register(ProxyInviteToken)
 class ProxyInviteTokenAdmin(admin.ModelAdmin):

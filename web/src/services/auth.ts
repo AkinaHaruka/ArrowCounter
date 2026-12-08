@@ -32,20 +32,10 @@ export function fetchCurrentUser(silent = false): Promise<UserProfile> {
 export function updateCurrentUser(payload: {
   real_name?: string;
   nickname?: string;
-  avatar_url?: string;
 }): Promise<UserProfile> {
   return apiRequest<UserProfile>('/users/me/', {
     method: 'PATCH',
     body: payload,
-  });
-}
-
-export function uploadUserAvatar(file: File): Promise<UserProfile> {
-  const fd = new FormData();
-  fd.append('file', file);
-  return apiRequest<UserProfile>('/users/me/avatar/', {
-    method: 'POST',
-    body: fd,
   });
 }
 

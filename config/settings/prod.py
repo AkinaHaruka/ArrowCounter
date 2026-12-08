@@ -13,6 +13,12 @@ SECURE_CONTENT_TYPE_NOSNIFF = True
 if SECRET_KEY.startswith("django-insecure-"):
     raise RuntimeError("DJANGO_SECRET_KEY must be set in production!")
 
+# Restrict OpenAPI schema & Swagger UI to admin users in production
+SPECTACULAR_SETTINGS = {
+    **SPECTACULAR_SETTINGS,
+    "SERVE_PERMISSIONS": ["rest_framework.permissions.IsAdminUser"],
+}
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,

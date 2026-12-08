@@ -1,6 +1,7 @@
 """Views for class management, roster batch import, password reset, tasks, rankings, and export."""
 from django.conf import settings
 from django.core.signing import BadSignature, SignatureExpired, TimestampSigner
+from django.db import transaction
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
@@ -9,9 +10,10 @@ from rest_framework.decorators import action
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
+from apps.accounts.models import User
 from apps.accounts.services import reset_student_password
 from apps.common.exceptions import BusinessError
-from apps.common.permissions import IsClassTeacher, IsTeacher
+from apps.common.permissions import IsClassTeacher, IsPasswordChanged, IsTeacher
 
 from .models import ArcheryClass, ArcheryTask, ClassMembership
 from .serializers import (
@@ -49,7 +51,7 @@ class ArcheryClassViewSet(viewsets.ModelViewSet):
 
     def get_permissions(self):
         if self.action in ("create", "import_template"):
-            return [permissions.IsAuthenticated(), IsTeacher()]
+            return [permissions.IsAuthenticated(), IsPasswordChanged(), IsTeacher()]
         if self.action in (
             "partial_update",
             "update",
@@ -58,8 +60,8 @@ class ArcheryClassViewSet(viewsets.ModelViewSet):
             "remove_member",
             "reset_member_password",
         ):
-            return [permissions.IsAuthenticated(), IsClassTeacher()]
-        return [permissions.IsAuthenticated()]
+            return [permissions.IsAuthenticated(), IsPasswordChanged(), IsClassTeacher()]
+        return [permissions.IsAuthenticated(), IsPasswordChanged()]
 
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
@@ -111,11 +113,33 @@ class ArcheryClassViewSet(viewsets.ModelViewSet):
         output = ArcheryClassSerializer(instance, context={"request": request})
         return Response(output.data)
 
+    @transaction.atomic
     def destroy(self, request, *args, **kwargs):
+        """Disband a class and permanently delete all class-managed tasks, memberships, and scoring records."""
+        from apps.scoring.models import ScoringSession
+
         instance = self.get_object()
-        instance.is_active = False
-        instance.save(update_fields=["is_active", "updated_at"])
-        return Response(status=status.HTTP_204_NO_CONTENT)
+        sessions_qs = ScoringSession.objects.filter(
+            Q(archery_class=instance) | Q(task__archery_class=instance)
+        )
+        deleted_sessions = sessions_qs.count()
+        deleted_tasks = instance.tasks.count()
+        removed_members = instance.memberships.count()
+
+        sessions_qs.delete()
+        instance.tasks.all().delete()
+        instance.memberships.all().delete()
+        instance.delete()
+
+        return Response(
+            {
+                "detail": "班级已解散，所有由该班级管理的任务与成绩记录已永久删除。",
+                "deleted_tasks": deleted_tasks,
+                "deleted_sessions": deleted_sessions,
+                "removed_members": removed_members,
+            },
+            status=status.HTTP_200_OK,
+        )
 
     @action(detail=False, methods=["get"], url_path="import-template")
     def import_template(self, request):
@@ -159,7 +183,7 @@ class ArcheryClassViewSet(viewsets.ModelViewSet):
                 | Q(student__student_no__icontains=search)
                 | Q(student__nickname__icontains=search)
             )
-        serializer = ClassMemberSerializer(qs, many=True)
+        serializer = ClassMemberSerializer(qs, many=True, context={"request": request})
         return Response({"count": qs.count(), "results": serializer.data})
 
     @action(
@@ -233,10 +257,10 @@ class ArcheryTaskViewSet(viewsets.ModelViewSet):
         if self.action == "export" and self.request.query_params.get("download_token"):
             return [permissions.AllowAny()]
         if self.action == "create":
-            return [permissions.IsAuthenticated(), IsTeacher()]
+            return [permissions.IsAuthenticated(), IsPasswordChanged(), IsTeacher()]
         if self.action in ("partial_update", "update", "destroy", "export", "export_link"):
-            return [permissions.IsAuthenticated(), IsClassTeacher()]
-        return [permissions.IsAuthenticated()]
+            return [permissions.IsAuthenticated(), IsPasswordChanged(), IsClassTeacher()]
+        return [permissions.IsAuthenticated(), IsPasswordChanged()]
 
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
@@ -348,9 +372,12 @@ class ArcheryTaskViewSet(viewsets.ModelViewSet):
             signer = TimestampSigner(salt=EXPORT_SIGNER_SALT)
             try:
                 raw = signer.unsign(download_token, max_age=settings.EXPORT_LINK_EXPIRE_SECONDS)
-                token_task_id, _token_user_id = raw.split(":")
+                token_task_id, token_user_id = raw.split(":")
                 if int(token_task_id) != task.id:
                     raise BusinessError("下载链接与目标任务不匹配。", code="invalid_export_token", status_code=403)
+                issuer = User.objects.filter(pk=int(token_user_id), is_active=True).first()
+                if not issuer or not (issuer.is_superuser or task.archery_class.teacher_id == issuer.id):
+                    raise BusinessError("下载链接签发者已无权导出该任务成绩。", code="invalid_export_token", status_code=403)
             except SignatureExpired:
                 raise BusinessError("临时导出链接已过期，请重新生成。", code="export_token_expired", status_code=410)
             except (BadSignature, ValueError):

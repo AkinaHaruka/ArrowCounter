@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
-  Camera,
   ChevronRight,
   KeyRound,
   LogOut,
@@ -17,7 +16,7 @@ import { Card } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/contexts/AuthContext';
-import { deleteUserAccount, updateCurrentUser, uploadUserAvatar } from '@/services/auth';
+import { deleteUserAccount, updateCurrentUser } from '@/services/auth';
 
 const CANCEL_PHRASE = '确认注销';
 
@@ -27,27 +26,12 @@ export function ProfilePage() {
 
   const [nickname, setNickname] = useState(user?.nickname || '');
   const [saving, setSaving] = useState(false);
-  const [uploading, setUploading] = useState(false);
 
   // Two-step red high-risk account cancellation
   const [step1Open, setStep1Open] = useState(false);
   const [step2Open, setStep2Open] = useState(false);
   const [confirmPhrase, setConfirmPhrase] = useState('');
   const [cancelling, setCancelling] = useState(false);
-
-  const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploading(true);
-    try {
-      const updated = await uploadUserAvatar(file);
-      setUser(updated);
-      toast.success('头像已更新');
-    } finally {
-      setUploading(false);
-      e.target.value = '';
-    }
-  };
 
   const handleSaveNickname = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,25 +69,11 @@ export function ProfilePage() {
       <main className="flex-1 space-y-4 p-4">
         {/* 顶部身份卡 */}
         <section className="flex items-center gap-4 rounded-2xl bg-gradient-to-br from-[#16324F] to-[#234B74] p-5 text-white shadow-md">
-          <label className="relative flex h-16 w-16 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border-2 border-amber-400 bg-amber-400">
-            {user.avatar_url ? (
-              <img src={user.avatar_url} alt="avatar" className="h-full w-full object-cover" />
-            ) : (
-              <span className="text-2xl font-extrabold text-[#16324F]">
-                {(user.social_name || '箭')[0]}
-              </span>
-            )}
-            <span className="absolute inset-x-0 bottom-0 flex h-5 items-center justify-center bg-slate-950/60 text-[10px]">
-              <Camera className="h-3 w-3" />
+          <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border-2 border-amber-400 bg-amber-400">
+            <span className="text-2xl font-extrabold text-[#16324F]">
+              {(user.social_name || '箭')[0]}
             </span>
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/gif"
-              className="hidden"
-              disabled={uploading}
-              onChange={handleAvatarChange}
-            />
-          </label>
+          </div>
 
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
