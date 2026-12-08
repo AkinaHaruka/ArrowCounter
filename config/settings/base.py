@@ -2,8 +2,11 @@
 from datetime import timedelta
 import os
 from pathlib import Path
+import sys
+from urllib.parse import parse_qs, unquote, urlparse
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
+IS_VERCEL = bool(os.getenv("VERCEL"))
 
 SECRET_KEY = os.getenv(
     "DJANGO_SECRET_KEY",
@@ -17,6 +20,12 @@ ALLOWED_HOSTS = [
     for host in os.getenv("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")
     if host.strip()
 ]
+if IS_VERCEL:
+    if ".vercel.app" not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(".vercel.app")
+    vercel_url = os.getenv("VERCEL_URL", "").strip()
+    if vercel_url and vercel_url not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(vercel_url)
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -40,6 +49,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -70,8 +80,30 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
-# Database (PostgreSQL default, optional SQLite for local dry-run if DB_ENGINE=sqlite)
+# Database (PostgreSQL default, first-class Neon / Vercel Postgres support,
+# or optional SQLite for local dry-run if DB_ENGINE=sqlite)
 DB_ENGINE = os.getenv("DB_ENGINE", "postgresql").lower()
+_IS_MIGRATION_CMD = any(
+    cmd in sys.argv for cmd in ("migrate", "showmigrations", "sqlmigrate")
+)
+
+if _IS_MIGRATION_CMD:
+    DATABASE_URL = (
+        os.getenv("DATABASE_URL_UNPOOLED")
+        or os.getenv("POSTGRES_URL_NON_POOLING")
+        or os.getenv("DATABASE_URL")
+        or os.getenv("POSTGRES_URL")
+        or ""
+    ).strip()
+else:
+    DATABASE_URL = (
+        os.getenv("DATABASE_URL")
+        or os.getenv("POSTGRES_URL")
+        or os.getenv("DATABASE_URL_UNPOOLED")
+        or os.getenv("POSTGRES_URL_NON_POOLING")
+        or ""
+    ).strip()
+
 if DB_ENGINE == "sqlite":
     DATABASES = {
         "default": {
@@ -79,16 +111,54 @@ if DB_ENGINE == "sqlite":
             "NAME": BASE_DIR / "db.sqlite3",
         }
     }
-else:
+elif DATABASE_URL:
+    parsed_db = urlparse(DATABASE_URL)
+    db_host = parsed_db.hostname or "127.0.0.1"
+    is_neon = db_host.endswith(".neon.tech")
+    is_pooled = "-pooler." in db_host
+    db_options = {k: v[-1] for k, v in parse_qs(parsed_db.query).items() if v}
+    if is_neon or IS_VERCEL:
+        db_options.setdefault("sslmode", "require")
+        db_options.setdefault(
+            "connect_timeout",
+            int(os.getenv("DB_CONNECT_TIMEOUT", "10")),
+        )
+    default_conn_max_age = "0" if (IS_VERCEL or is_pooled) else "60"
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
-            "NAME": os.getenv("DB_NAME", "dhuarrow"),
-            "USER": os.getenv("DB_USER", "dhuarrow"),
-            "PASSWORD": os.getenv("DB_PASSWORD", "dhuarrow_dev_pwd"),
-            "HOST": os.getenv("DB_HOST", "127.0.0.1"),
-            "PORT": os.getenv("DB_PORT", "5432"),
-            "CONN_MAX_AGE": int(os.getenv("DB_CONN_MAX_AGE", "60")),
+            "NAME": unquote(parsed_db.path.lstrip("/")),
+            "USER": unquote(parsed_db.username or ""),
+            "PASSWORD": unquote(parsed_db.password or ""),
+            "HOST": db_host,
+            "PORT": str(parsed_db.port or 5432),
+            "CONN_MAX_AGE": int(os.getenv("DB_CONN_MAX_AGE", default_conn_max_age)),
+            "CONN_HEALTH_CHECKS": True,
+            "DISABLE_SERVER_SIDE_CURSORS": is_pooled or IS_VERCEL,
+            "OPTIONS": db_options,
+        }
+    }
+else:
+    db_host = os.getenv("PGHOST") or os.getenv("DB_HOST", "127.0.0.1")
+    is_neon = db_host.endswith(".neon.tech")
+    is_pooled = "-pooler." in db_host
+    db_options = {}
+    if is_neon or IS_VERCEL:
+        db_options["sslmode"] = os.getenv("PGSSLMODE", "require")
+        db_options["connect_timeout"] = int(os.getenv("DB_CONNECT_TIMEOUT", "10"))
+    default_conn_max_age = "0" if (IS_VERCEL or is_pooled) else "60"
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": os.getenv("PGDATABASE") or os.getenv("DB_NAME", "dhuarrow"),
+            "USER": os.getenv("PGUSER") or os.getenv("DB_USER", "dhuarrow"),
+            "PASSWORD": os.getenv("PGPASSWORD") or os.getenv("DB_PASSWORD", "dhuarrow_dev_pwd"),
+            "HOST": db_host,
+            "PORT": os.getenv("PGPORT") or os.getenv("DB_PORT", "5432"),
+            "CONN_MAX_AGE": int(os.getenv("DB_CONN_MAX_AGE", default_conn_max_age)),
+            "CONN_HEALTH_CHECKS": True,
+            "DISABLE_SERVER_SIDE_CURSORS": is_pooled or IS_VERCEL,
+            "OPTIONS": db_options,
         }
     }
 
@@ -106,11 +176,12 @@ TIME_ZONE = "Asia/Shanghai"
 USE_I18N = True
 USE_TZ = True
 
-STATIC_URL = "static/"
+STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+WHITENOISE_USE_FINDERS = True
 
 MEDIA_URL = "/media/"
-MEDIA_ROOT = BASE_DIR / "media"
+MEDIA_ROOT = Path("/tmp/media") if IS_VERCEL else BASE_DIR / "media"
 
 # 头像上传限制（默认最大 2MB）
 MAX_AVATAR_UPLOAD_BYTES = 2 * 1024 * 1024
@@ -184,3 +255,5 @@ CSRF_TRUSTED_ORIGINS = [
     for origin in os.getenv("CSRF_TRUSTED_ORIGINS", "").split(",")
     if origin.strip()
 ]
+if IS_VERCEL and "https://*.vercel.app" not in CSRF_TRUSTED_ORIGINS:
+    CSRF_TRUSTED_ORIGINS.append("https://*.vercel.app")

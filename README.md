@@ -23,12 +23,11 @@
 
 ---
 
-## 一、 后端启动（`backend/`）
+## 一、 后端启动与 Vercel 部署（仓库根目录）
 
-### 1. 启动 PostgreSQL 并初始化
+### 1. 本地开发（启动 PostgreSQL 并初始化）
 
 ```powershell
-cd backend
 Copy-Item .env.example .env
 # 按需修改 .env 中的数据库密码与 CORS_ALLOWED_ORIGINS
 docker compose up -d
@@ -37,7 +36,6 @@ docker compose up -d
 ### 2. 创建虚拟环境、迁移与启动
 
 ```powershell
-cd backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
@@ -50,10 +48,34 @@ python manage.py runserver 0.0.0.0:8000
 - Django Admin 后台：`http://127.0.0.1:8000/admin/`（超级管理员可在此直接新建教师账号，自动绑定受限教师权限组）
 - Swagger API 文档：`http://127.0.0.1:8000/api/docs/`
 
-### 3. 运行后端自动化测试
+### 3. 部署到 Vercel + Neon Postgres
+
+仓库根目录已提供 `vercel.json`（指向 `config/wsgi.py`）与 `.vercelignore`（自动忽略 `web/` 和 `deprecated/`），在 Vercel 导入本仓库并保持 **Root Directory 为空（根目录）**：
+
+1. 在 Vercel 项目页面进入 **Storage → Create Database → Neon**，一键关联后 Vercel 会自动注入 `DATABASE_URL`（Pooled 连接池，API 运行时使用）与 `DATABASE_URL_UNPOOLED`（直连，迁移时自动优先使用）。
+2. 补充以下环境变量：
+
+| 环境变量 | 说明 |
+| :--- | :--- |
+| `DJANGO_SETTINGS_MODULE` | `config.settings.prod` |
+| `DJANGO_SECRET_KEY` | 生产环境强随机密钥（不可使用默认值） |
+| `DATABASE_URL` / `DATABASE_URL_UNPOOLED` | Neon 集成自动注入（也兼容 `POSTGRES_URL` / `PGHOST` 等变量） |
+| `CORS_ALLOWED_ORIGINS` | 前端域名，如 `https://your-app.pages.dev`（逗号分隔） |
+| `DJANGO_ALLOWED_HOSTS` | 可选，自定义域名（`.vercel.app` 已自动放行） |
+
+3. **初始化 Neon 表结构与管理员**（在本地拉取或临时设置 Neon 的 `DATABASE_URL_UNPOOLED` 后执行一次）：
 
 ```powershell
-cd backend
+$env:DATABASE_URL_UNPOOLED='postgresql://user:pass@ep-xxx.region.aws.neon.tech/neondb?sslmode=require'
+python manage.py migrate
+python manage.py createsuperuser
+```
+
+4. 部署后访问 `https://<你的域名>.vercel.app/health/?db=1`，返回 `{"status": "ok", "database": "ok"}` 即表示 Vercel 与 Neon 数据库联通。
+
+### 4. 运行后端自动化测试
+
+```powershell
 $env:DJANGO_SETTINGS_MODULE='config.settings.test'
 .\.venv\Scripts\python.exe manage.py test -v 2
 ```

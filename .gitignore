@@ -6,9 +6,10 @@ __pycache__/
 venv/
 env/
 *.sqlite3
-backend/.env
-backend/staticfiles/
-backend/media/
+.env
+staticfiles/
+media/
+.vercel/
 
 # Node / Web / Deprecated Mini Program
 node_modules/

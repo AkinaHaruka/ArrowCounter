@@ -1,0 +1,14 @@
+# Keep Vercel Python serverless bundle lean
+web/
+deprecated/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.env
+.git/
+media/
+staticfiles/
+docker-compose.yml
+icon.png
+README.md

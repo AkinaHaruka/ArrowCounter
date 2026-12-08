@@ -11,3 +11,6 @@ if env_file.exists():
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.prod")
 application = get_wsgi_application()
+
+# Vercel Python runtime looks for `app` or `application`
+app = application
