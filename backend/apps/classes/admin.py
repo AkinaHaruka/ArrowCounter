@@ -1,5 +1,5 @@
 """Django Admin configuration for ArcheryClass, ClassMembership, and ArcheryTask."""
-from django.contrib import admin, messages
+from django.contrib import admin
 
 from .models import ArcheryClass, ArcheryTask, ClassMembership
 
@@ -19,29 +19,18 @@ class ArcheryClassAdmin(admin.ModelAdmin):
         "name",
         "semester",
         "teacher",
-        "invite_code",
         "active_members_count",
-        "allow_join",
         "is_active",
         "created_at",
     )
-    list_filter = ("is_active", "allow_join", "semester", "teacher")
-    search_fields = ("name", "invite_code", "semester", "teacher__real_name", "teacher__username")
+    list_filter = ("is_active", "semester", "teacher")
+    search_fields = ("name", "semester", "teacher__real_name", "teacher__username")
     readonly_fields = ("created_at", "updated_at")
     inlines = [ClassMembershipInline]
-    actions = ["action_regenerate_invite_codes"]
 
     @admin.display(description="在班人数")
     def active_members_count(self, obj: ArcheryClass) -> int:
         return obj.memberships.filter(status=ClassMembership.Status.ACTIVE).count()
-
-    @admin.action(description="批量重置选中班级的邀请码")
-    def action_regenerate_invite_codes(self, request, queryset):
-        count = 0
-        for cls in queryset:
-            cls.regenerate_invite_code()
-            count += 1
-        self.message_user(request, f"已为 {count} 个班级重置邀请码。", level=messages.SUCCESS)
 
     def get_queryset(self, request):
         qs = super().get_queryset(request).select_related("teacher")

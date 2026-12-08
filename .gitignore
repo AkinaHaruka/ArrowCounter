@@ -10,10 +10,12 @@ backend/.env
 backend/staticfiles/
 backend/media/
 
-# Node / Mini Program
+# Node / Web / Deprecated Mini Program
 node_modules/
-miniprogram/miniprogram/miniprogram_npm/
-miniprogram/dist/
+web/.env
+web/dist/
+**/miniprogram_npm/
+deprecated/miniprogram/dist/
 **/project.private.config.json
 npm-debug.log*
 .DS_Store

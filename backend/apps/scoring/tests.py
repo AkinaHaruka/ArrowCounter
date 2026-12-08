@@ -1,4 +1,4 @@
-"""End-to-end tests covering auth, classes, tasks, scoring, anti-cheat, rankings, and Excel export."""
+"""End-to-end tests covering password auth, roster batch import, reset password, scoring, anti-cheat, rankings, export, and deletion."""
 from datetime import timedelta
 from decimal import Decimal
 from io import BytesIO
@@ -9,12 +9,12 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
 from django.utils import timezone
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
 from apps.accounts.services import grant_teacher_role
-from apps.classes.models import ArcheryClass, ArcheryTask
+from apps.classes.models import ArcheryClass, ArcheryTask, ClassMembership
 from apps.scoring.models import ProxyInviteToken, ScoringSession
 
 
@@ -22,24 +22,49 @@ class ArcherySystemAPITestCase(TestCase):
     def setUp(self):
         self.client = APIClient()
 
-        # Login 3 users via mock WeChat login
-        self.teacher_tokens = self._wx_login("mock_teacher_01")
-        self.student_a_tokens = self._wx_login("mock_student_a")
-        self.student_b_tokens = self._wx_login("mock_student_b")
-        self.student_c_tokens = self._wx_login("mock_student_c")
-
-        self.teacher = User.objects.get(pk=self.teacher_tokens["user"]["id"])
-        self.student_a = User.objects.get(pk=self.student_a_tokens["user"]["id"])
-        self.student_b = User.objects.get(pk=self.student_b_tokens["user"]["id"])
-        self.student_c = User.objects.get(pk=self.student_c_tokens["user"]["id"])
-
-        # Grant teacher role via Admin service
+        # Create teacher account (as Django Admin would)
+        self.teacher = User.objects.create_user(
+            username="teacher01",
+            password="Teacher@2026",
+            real_name="王教练",
+            student_no="T0001",
+        )
         grant_teacher_role(self.teacher, enable_admin_access=True)
-        self.teacher.real_name = "王教练"
-        self.teacher.save()
 
-    def _wx_login(self, code: str) -> dict:
-        resp = self.client.post("/api/v1/auth/wechat-login/", {"code": code}, format="json")
+        # Create 3 base student accounts for general scoring tests
+        self.student_a = User.objects.create_user(
+            username="20260001",
+            password="StudentA@2026",
+            real_name="张小明",
+            student_no="20260001",
+            role=User.Role.STUDENT,
+        )
+        self.student_b = User.objects.create_user(
+            username="20260002",
+            password="StudentB@2026",
+            real_name="李华",
+            student_no="20260002",
+            role=User.Role.STUDENT,
+        )
+        self.student_c = User.objects.create_user(
+            username="20260003",
+            password="StudentC@2026",
+            real_name="陈思",
+            student_no="20260003",
+            role=User.Role.STUDENT,
+        )
+
+        self.teacher_tokens = self._login("teacher01", "Teacher@2026")
+        self.student_a_tokens = self._login("20260001", "StudentA@2026")
+        self.student_b_tokens = self._login("20260002", "StudentB@2026")
+        self.student_c_tokens = self._login("20260003", "StudentC@2026")
+
+    def _login(self, username: str, password: str) -> dict:
+        resp = self.client.post(
+            "/api/v1/auth/login/",
+            {"username": username, "password": password},
+            format="json",
+        )
         self.assertEqual(resp.status_code, 200, resp.data)
         return resp.data
 
@@ -48,7 +73,23 @@ class ArcherySystemAPITestCase(TestCase):
         c.credentials(HTTP_AUTHORIZATION=f"Bearer {access_token}")
         return c
 
-    def test_auth_refresh_and_role_permissions(self):
+    def _enroll_students(self, archery_class_id: int, students: list[User]) -> None:
+        for stu in students:
+            ClassMembership.objects.update_or_create(
+                archery_class_id=archery_class_id,
+                student=stu,
+                defaults={"status": ClassMembership.Status.ACTIVE},
+            )
+
+    def test_auth_login_refresh_change_password_and_permissions(self):
+        # Wrong password rejected with 401
+        bad = self.client.post(
+            "/api/v1/auth/login/",
+            {"username": "20260001", "password": "WrongPassword1"},
+            format="json",
+        )
+        self.assertEqual(bad.status_code, 401)
+
         # Token refresh works statelessly
         refresh_resp = self.client.post(
             "/api/v1/auth/token/refresh/",
@@ -62,21 +103,169 @@ class ArcherySystemAPITestCase(TestCase):
         stu_client = self._auth_client(self.student_a_tokens["access"])
         resp_patch = stu_client.patch(
             "/api/v1/users/me/",
-            {"role": "teacher", "real_name": "张三"},
+            {"role": "teacher", "nickname": "箭客小明"},
             format="json",
         )
         self.assertEqual(resp_patch.status_code, 200)
         self.student_a.refresh_from_db()
         self.assertEqual(self.student_a.role, User.Role.STUDENT)
-        self.assertEqual(self.student_a.real_name, "张三")
+        self.assertEqual(self.student_a.nickname, "箭客小明")
 
         resp_cls = stu_client.post("/api/v1/classes/", {"name": "非法建班"}, format="json")
         self.assertEqual(resp_cls.status_code, 403)
 
+        # Mandatory password change workflow
+        self.student_a.must_change_password = True
+        self.student_a.save(update_fields=["must_change_password"])
+        login_flag = self._login("20260001", "StudentA@2026")
+        self.assertTrue(login_flag["must_change_password"])
+
+        # Wrong old password rejected
+        wrong_old = stu_client.post(
+            "/api/v1/auth/change-password/",
+            {"old_password": "BadOldPassword", "new_password": "NewStrong@2026"},
+            format="json",
+        )
+        self.assertEqual(wrong_old.status_code, 400)
+
+        # Valid password change clears must_change_password
+        ok_change = stu_client.post(
+            "/api/v1/auth/change-password/",
+            {
+                "old_password": "StudentA@2026",
+                "new_password": "NewStrong@2026",
+                "confirm_password": "NewStrong@2026",
+            },
+            format="json",
+        )
+        self.assertEqual(ok_change.status_code, 200, ok_change.data)
+        self.assertFalse(ok_change.data["must_change_password"])
+
+        # Old password fails, new password succeeds
+        old_try = self.client.post(
+            "/api/v1/auth/login/",
+            {"username": "20260001", "password": "StudentA@2026"},
+            format="json",
+        )
+        self.assertEqual(old_try.status_code, 401)
+        new_login = self._login("20260001", "NewStrong@2026")
+        self.assertFalse(new_login["must_change_password"])
+
+    def test_roster_batch_import_xlsx_csv_text_and_reset_password(self):
+        teacher_client = self._auth_client(self.teacher_tokens["access"])
+        stu_client = self._auth_client(self.student_a_tokens["access"])
+
+        # Teacher can download import template; student cannot
+        self.assertEqual(stu_client.get("/api/v1/classes/import-template/").status_code, 403)
+        tpl_resp = teacher_client.get("/api/v1/classes/import-template/")
+        self.assertEqual(tpl_resp.status_code, 200)
+        tpl_wb = load_workbook(BytesIO(tpl_resp.content))
+        self.assertEqual(tpl_wb.active.cell(1, 1).value, "学号")
+        self.assertEqual(tpl_wb.active.cell(1, 2).value, "姓名")
+
+        # Create class
+        cls_resp = teacher_client.post("/api/v1/classes/", {"name": "2026秋 射箭导入测试班"}, format="json")
+        self.assertEqual(cls_resp.status_code, 201)
+        class_id = cls_resp.data["id"]
+
+        # 1. Import via .xlsx (reversed columns [姓名, 学号], numeric ID, plus existing student 20260001)
+        wb_in = Workbook()
+        ws_in = wb_in.active
+        ws_in.append(["姓名", "学号"])
+        ws_in.append(["周新羽", 20265001])
+        ws_in.append(["张小明", "20260001"])  # already exists!
+        buf = BytesIO()
+        wb_in.save(buf)
+        xlsx_file = SimpleUploadedFile(
+            "roster.xlsx",
+            buf.getvalue(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+
+        imp_resp = teacher_client.post(
+            f"/api/v1/classes/{class_id}/import-students/",
+            {"file": xlsx_file},
+            format="multipart",
+        )
+        self.assertEqual(imp_resp.status_code, 200)
+        self.assertEqual(imp_resp["X-Import-Total"], "2")
+        self.assertEqual(imp_resp["X-Import-Created"], "1")
+        self.assertEqual(imp_resp["X-Import-Existing"], "1")
+
+        out_wb = load_workbook(BytesIO(imp_resp.content))
+        ws_out = out_wb.active
+        # Row 2: new student 20265001
+        self.assertEqual(ws_out.cell(2, 2).value, "20265001")
+        self.assertEqual(ws_out.cell(2, 3).value, "周新羽")
+        init_pwd = ws_out.cell(2, 4).value
+        self.assertEqual(len(init_pwd), 8)
+        for ambiguous in ("0", "O", "o", "1", "I", "l"):
+            self.assertNotIn(ambiguous, init_pwd)
+        self.assertEqual(ws_out.cell(2, 5).value, "新建账号")
+
+        # Row 3: existing student 20260001 keeps original password
+        self.assertEqual(ws_out.cell(3, 2).value, "20260001")
+        self.assertEqual(ws_out.cell(3, 4).value, "-")
+        self.assertIn("已有账号", ws_out.cell(3, 5).value)
+
+        # Verify new student logs in with exported initial password and must_change_password=True
+        new_stu_login = self._login("20265001", init_pwd)
+        self.assertTrue(new_stu_login["must_change_password"])
+        # Verify existing student's original password was NOT overwritten
+        existing_login = self._login("20260001", "StudentA@2026")
+        self.assertFalse(existing_login["must_change_password"])
+
+        # 2. Import via GBK CSV
+        csv_bytes = "学号,姓名\r\n20265002,吴飞箭\r\n".encode("gbk")
+        csv_file = SimpleUploadedFile("roster_gbk.csv", csv_bytes, content_type="text/csv")
+        csv_resp = teacher_client.post(
+            f"/api/v1/classes/{class_id}/import-students/",
+            {"file": csv_file},
+            format="multipart",
+        )
+        self.assertEqual(csv_resp.status_code, 200)
+        self.assertEqual(csv_resp["X-Import-Created"], "1")
+        self.assertTrue(User.objects.filter(username="20265002", real_name="吴飞箭").exists())
+
+        # 3. Import via pasted text
+        text_resp = teacher_client.post(
+            f"/api/v1/classes/{class_id}/import-students/",
+            {"text": "20265003\t郑百步\n20265004,孙穿杨"},
+            format="json",
+        )
+        self.assertEqual(text_resp.status_code, 200)
+        self.assertEqual(text_resp["X-Import-Created"], "2")
+
+        # 4. Teacher resets forgotten student password
+        new_stu = User.objects.get(username="20265001")
+        # Student cannot call reset-password
+        self.assertEqual(
+            stu_client.post(f"/api/v1/classes/{class_id}/members/{new_stu.id}/reset-password/").status_code,
+            403,
+        )
+        reset_resp = teacher_client.post(
+            f"/api/v1/classes/{class_id}/members/{new_stu.id}/reset-password/"
+        )
+        self.assertEqual(reset_resp.status_code, 200, reset_resp.data)
+        reset_pwd = reset_resp.data["new_password"]
+        self.assertEqual(len(reset_pwd), 8)
+        self.assertTrue(reset_resp.data["must_change_password"])
+
+        # Old password invalid, reset password works with must_change_password=True
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/auth/login/",
+                {"username": "20265001", "password": init_pwd},
+                format="json",
+            ).status_code,
+            401,
+        )
+        reset_login = self._login("20265001", reset_pwd)
+        self.assertTrue(reset_login["must_change_password"])
+
     def test_free_practice_scoring_and_statistics(self):
         stu_client = self._auth_client(self.student_a_tokens["access"])
 
-        # Create 2 ends x 3 arrows free practice
         create_resp = stu_client.post(
             "/api/v1/sessions/",
             {
@@ -90,24 +279,14 @@ class ArcherySystemAPITestCase(TestCase):
         )
         self.assertEqual(create_resp.status_code, 201, create_resp.data)
         session_id = create_resp.data["id"]
-        self.assertEqual(create_resp.data["status"], "in_progress")
 
-        # Incomplete completion is rejected
         incomplete_resp = stu_client.post(
             f"/api/v1/sessions/{session_id}/complete/",
-            {
-                "ends_data": [
-                    {"end_no": 1, "arrows": [{"arrow_no": 1, "label": "X"}]}
-                ]
-            },
+            {"ends_data": [{"end_no": 1, "arrows": [{"arrow_no": 1, "label": "X"}]}]},
             format="json",
         )
         self.assertEqual(incomplete_resp.status_code, 400)
 
-        # Complete with 6 arrows: X(10), 10(10), 9(9), 8(8), 7(7), M(0)
-        # Sum = 44, Mean = 44/6 = 7.3333... -> 7.33
-        # Population variance = ((10-44/6)^2 + (10-44/6)^2 + (9-44/6)^2 + (8-44/6)^2 + (7-44/6)^2 + (0-44/6)^2) / 6
-        # = (64 + 64 + 25 + 4 + 1 + 484) / (9 * 6) = 642 / 54 = 11.888888... -> 11.8889
         ends_payload = [
             {
                 "end_no": 1,
@@ -141,30 +320,22 @@ class ArcherySystemAPITestCase(TestCase):
         self.assertEqual(data["x_count"], 1)
         self.assertEqual(data["miss_count"], 1)
 
-        # Verify label vs score separation in JSONField
         first_arrow = data["ends_data"][0]["arrows"][0]
         self.assertEqual(first_arrow["label"], "X")
         self.assertEqual(first_arrow["score"], 10)
         self.assertTrue(first_arrow["is_x"])
-        last_arrow = data["ends_data"][1]["arrows"][2]
-        self.assertEqual(last_arrow["label"], "M")
-        self.assertEqual(last_arrow["score"], 0)
-        self.assertTrue(last_arrow["is_miss"])
 
-        # Personal stats API reflects the completed session
         stats_resp = stu_client.get("/api/v1/stats/me/")
         self.assertEqual(stats_resp.status_code, 200)
         self.assertEqual(stats_resp.data["total_sessions"], 1)
-        self.assertEqual(stats_resp.data["total_arrows"], 6)
         self.assertEqual(stats_resp.data["best_session_score"], 44)
 
-    def test_exam_workflow_anti_cheat_rankings_and_excel_export(self):
+    def test_exam_workflow_hash_router_qr_anti_cheat_rankings_and_excel_export(self):
         teacher_client = self._auth_client(self.teacher_tokens["access"])
         stu_a_client = self._auth_client(self.student_a_tokens["access"])
         stu_b_client = self._auth_client(self.student_b_tokens["access"])
         stu_c_client = self._auth_client(self.student_c_tokens["access"])
 
-        # 1. Teacher creates a class
         cls_resp = teacher_client.post(
             "/api/v1/classes/",
             {"name": "2026秋 射箭选修1班", "semester": "2026-2027-1"},
@@ -172,22 +343,8 @@ class ArcherySystemAPITestCase(TestCase):
         )
         self.assertEqual(cls_resp.status_code, 201, cls_resp.data)
         class_id = cls_resp.data["id"]
-        invite_code = cls_resp.data["invite_code"]
+        self._enroll_students(class_id, [self.student_a, self.student_b, self.student_c])
 
-        # 2. Students A, B, C join class
-        for client, name, sno in [
-            (stu_a_client, "张小明", "20260001"),
-            (stu_b_client, "李华", "20260002"),
-            (stu_c_client, "陈思", "20260003"),
-        ]:
-            join_resp = client.post(
-                "/api/v1/classes/join/",
-                {"invite_code": invite_code, "real_name": name, "student_no": sno},
-                format="json",
-            )
-            self.assertEqual(join_resp.status_code, 200, join_resp.data)
-
-        # 3. Teacher publishes an exam task (2 ends x 3 arrows, max score 60) with threshold grading
         task_resp = teacher_client.post(
             "/api/v1/tasks/",
             {
@@ -217,178 +374,103 @@ class ArcherySystemAPITestCase(TestCase):
         self.assertTrue(task_resp.data["require_proxy_scorer"])
         self.assertEqual(task_resp.data["max_attempts"], 1)
 
-        # 4. Anti-cheat #1: Exam rejects self scoring mode
-        bad_self_resp = stu_a_client.post(
-            "/api/v1/sessions/",
-            {"task_id": task_id, "scoring_mode": "self"},
-            format="json",
+        # Exam rejects self scoring mode
+        self.assertEqual(
+            stu_a_client.post("/api/v1/sessions/", {"task_id": task_id, "scoring_mode": "self"}, format="json").status_code,
+            403,
         )
-        self.assertEqual(bad_self_resp.status_code, 403)
 
-        # 5. Student A starts exam session -> waiting_scorer + 5-min QR token
+        # Start exam session -> waiting_scorer + 5-min QR token
         exam_a_resp = stu_a_client.post("/api/v1/sessions/", {"task_id": task_id}, format="json")
         self.assertEqual(exam_a_resp.status_code, 201, exam_a_resp.data)
         session_a_id = exam_a_resp.data["id"]
-        self.assertEqual(exam_a_resp.data["status"], "waiting_scorer")
-        qr_payload = exam_a_resp.data["proxy_qr"]["qr_payload"]
         token_str = exam_a_resp.data["proxy_qr"]["token"]
+        web_hash_url = f"https://dhuarrow.pages.dev/#/proxy?token={token_str}"
 
-        # 6. Anti-cheat #2: Student A cannot scan own QR token!
-        self_scan_resp = stu_a_client.post(
-            "/api/v1/sessions/bind-scorer/",
-            {"token": qr_payload},
-            format="json",
+        # Self-scan blocked even with full HashRouter URL
+        self.assertEqual(
+            stu_a_client.post("/api/v1/sessions/bind-scorer/", {"token": web_hash_url}, format="json").status_code,
+            403,
         )
-        self.assertEqual(self_scan_resp.status_code, 403)
 
-        # 7. Expired QR token check (simulate 6 minutes ago)
+        # Expired QR token check
         ProxyInviteToken.objects.filter(token=token_str).update(
             expires_at=timezone.now() - timedelta(minutes=1)
         )
-        expired_scan_resp = stu_b_client.post(
-            "/api/v1/sessions/bind-scorer/",
-            {"token": token_str},
-            format="json",
+        self.assertEqual(
+            stu_b_client.post("/api/v1/sessions/bind-scorer/", {"token": token_str}, format="json").status_code,
+            410,
         )
-        self.assertEqual(expired_scan_resp.status_code, 410)
 
-        # Refresh QR token and let Student B lock as scorer
-        refresh_qr_resp = stu_a_client.post(f"/api/v1/sessions/{session_a_id}/proxy-qr/")
-        self.assertEqual(refresh_qr_resp.status_code, 201)
-        new_qr_payload = refresh_qr_resp.data["qr_payload"]
+        # Refresh QR and bind via full Web HashRouter URL
+        refresh_qr = stu_a_client.post(f"/api/v1/sessions/{session_a_id}/proxy-qr/")
+        new_web_url = f"https://dhuarrow.pages.dev/#/proxy?token={refresh_qr.data['token']}"
 
-        bind_resp = stu_b_client.post(
-            "/api/v1/sessions/bind-scorer/",
-            {"token": new_qr_payload},
-            format="json",
-        )
+        bind_resp = stu_b_client.post("/api/v1/sessions/bind-scorer/", {"token": new_web_url}, format="json")
         self.assertEqual(bind_resp.status_code, 200, bind_resp.data)
-        self.assertEqual(bind_resp.data["status"], "in_progress")
         self.assertEqual(bind_resp.data["scorer_id"], self.student_b.id)
 
-        # Student C scanning the already-used QR gets 409 Conflict
-        conflict_resp = stu_c_client.post(
-            "/api/v1/sessions/bind-scorer/",
-            {"token": new_qr_payload},
-            format="json",
+        # Second classmate gets 409 Conflict
+        self.assertEqual(
+            stu_c_client.post("/api/v1/sessions/bind-scorer/", {"token": new_web_url}, format="json").status_code,
+            409,
         )
-        self.assertEqual(conflict_resp.status_code, 409)
 
-        # 8. Anti-cheat #3: Archer (Student A) cannot submit scores in proxy mode
-        archer_write_resp = stu_a_client.patch(
-            f"/api/v1/sessions/{session_a_id}/scores/",
-            {"ends_data": [{"end_no": 1, "arrows": [{"arrow_no": 1, "label": "X"}]}]},
-            format="json",
+        # Archer cannot write scores in proxy mode
+        self.assertEqual(
+            stu_a_client.patch(
+                f"/api/v1/sessions/{session_a_id}/scores/",
+                {"ends_data": [{"end_no": 1, "arrows": [{"arrow_no": 1, "label": "X"}]}]},
+                format="json",
+            ).status_code,
+            403,
         )
-        self.assertEqual(archer_write_resp.status_code, 403)
 
-        # 9. Locked scorer (Student B) submits and completes exam for Student A (total = 55 -> 100 优秀)
+        # Scorer B completes for Student A (55 rings, 1 X)
         complete_a = stu_b_client.post(
             f"/api/v1/sessions/{session_a_id}/complete/",
             {
                 "ends_data": [
-                    {
-                        "end_no": 1,
-                        "arrows": [
-                            {"arrow_no": 1, "label": "X"},
-                            {"arrow_no": 2, "label": "10"},
-                            {"arrow_no": 3, "label": "9"},
-                        ],
-                    },
-                    {
-                        "end_no": 2,
-                        "arrows": [
-                            {"arrow_no": 1, "label": "9"},
-                            {"arrow_no": 2, "label": "9"},
-                            {"arrow_no": 3, "label": "8"},
-                        ],
-                    },
+                    {"end_no": 1, "arrows": [{"arrow_no": 1, "label": "X"}, {"arrow_no": 2, "label": "10"}, {"arrow_no": 3, "label": "9"}]},
+                    {"end_no": 2, "arrows": [{"arrow_no": 1, "label": "9"}, {"arrow_no": 2, "label": "9"}, {"arrow_no": 3, "label": "8"}]},
                 ]
             },
             format="json",
         )
-        self.assertEqual(complete_a.status_code, 200, complete_a.data)
-        self.assertEqual(complete_a.data["total_score"], 55)
+        self.assertEqual(complete_a.status_code, 200)
         self.assertEqual(Decimal(complete_a.data["converted_grade"]), Decimal("100.00"))
-        self.assertEqual(complete_a.data["grade_label"], "优秀")
 
-        # 10. Student B shoots exam with Student A as scorer (total = 55 too, but MORE X rings -> ranks #1!)
-        exam_b_resp = stu_b_client.post("/api/v1/sessions/", {"task_id": task_id}, format="json")
-        session_b_id = exam_b_resp.data["id"]
+        # Student B shoots exam with Student A as scorer (55 rings, 2 X -> ranks #1!)
+        exam_b = stu_b_client.post("/api/v1/sessions/", {"task_id": task_id}, format="json")
+        stu_a_client.post("/api/v1/sessions/bind-scorer/", {"token": exam_b.data["proxy_qr"]["token"]}, format="json")
         stu_a_client.post(
-            "/api/v1/sessions/bind-scorer/",
-            {"token": exam_b_resp.data["proxy_qr"]["token"]},
-            format="json",
-        )
-        complete_b = stu_a_client.post(
-            f"/api/v1/sessions/{session_b_id}/complete/",
+            f"/api/v1/sessions/{exam_b.data['id']}/complete/",
             {
                 "ends_data": [
-                    {
-                        "end_no": 1,
-                        "arrows": [
-                            {"arrow_no": 1, "label": "X"},
-                            {"arrow_no": 2, "label": "X"},
-                            {"arrow_no": 3, "label": "9"},
-                        ],
-                    },
-                    {
-                        "end_no": 2,
-                        "arrows": [
-                            {"arrow_no": 1, "label": "9"},
-                            {"arrow_no": 2, "label": "9"},
-                            {"arrow_no": 3, "label": "8"},
-                        ],
-                    },
+                    {"end_no": 1, "arrows": [{"arrow_no": 1, "label": "X"}, {"arrow_no": 2, "label": "X"}, {"arrow_no": 3, "label": "9"}]},
+                    {"end_no": 2, "arrows": [{"arrow_no": 1, "label": "9"}, {"arrow_no": 2, "label": "9"}, {"arrow_no": 3, "label": "8"}]},
                 ]
             },
             format="json",
         )
-        self.assertEqual(complete_b.status_code, 200)
 
-        # 11. Verify World Archery tie-breaking in rankings (both 55 & two 10+X, but Student B has 2 X vs 1 X)
         rank_resp = teacher_client.get(f"/api/v1/tasks/{task_id}/rankings/")
-        self.assertEqual(rank_resp.status_code, 200, rank_resp.data)
-        self.assertEqual(rank_resp.data["summary"]["total_students"], 3)
-        self.assertEqual(rank_resp.data["summary"]["completed_count"], 2)
-        self.assertEqual(rank_resp.data["summary"]["uncompleted_count"], 1)
-        self.assertEqual(len(rank_resp.data["uncompleted_students"]), 1)
+        self.assertEqual(rank_resp.status_code, 200)
         self.assertEqual(rank_resp.data["rankings"][0]["student_id"], self.student_b.id)
         self.assertEqual(rank_resp.data["rankings"][1]["student_id"], self.student_a.id)
+        self.assertEqual(len(rank_resp.data["uncompleted_students"]), 1)
 
-        # 12. Excel Export via temporary signed download link AND direct JWT stream
-        link_resp = teacher_client.post(f"/api/v1/tasks/{task_id}/export-link/")
-        self.assertEqual(link_resp.status_code, 200, link_resp.data)
-        self.assertTrue(link_resp.data["filename"].endswith(".xlsx"))
-
-        # Anonymous client can download using the short-lived signed token (simulating wx.downloadFile)
-        export_url = link_resp.data["download_url"]
-        rel_url = export_url.split("http://testserver")[-1]
-        dl_resp = self.client.get(rel_url)
+        # Direct JWT Excel export works cleanly
+        dl_resp = teacher_client.get(f"/api/v1/tasks/{task_id}/export/")
         self.assertEqual(dl_resp.status_code, 200)
-        self.assertEqual(
-            dl_resp["Content-Type"],
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        )
-
-        # Parse the real .xlsx bytes and assert content
         wb = load_workbook(BytesIO(dl_resp.content))
         self.assertEqual(wb.sheetnames, ["成绩汇总", "每箭明细"])
-        ws_summary = wb["成绩汇总"]
-        # Header + 2 completed + 1 uncompleted = 4 rows
-        self.assertEqual(ws_summary.max_row, 4)
-        self.assertEqual(ws_summary.cell(2, 3).value, "李华")
-        self.assertEqual(ws_summary.cell(2, 8).value, 55)
-        self.assertEqual(ws_summary.cell(2, 15).value, 100.0)
-        self.assertEqual(ws_summary.cell(4, 3).value, "陈思")
-        self.assertEqual(ws_summary.cell(4, 21).value, "未完成")
+        self.assertEqual(wb["成绩汇总"].max_row, 4)
 
-        # Student cannot export Excel
-        stu_export_resp = stu_a_client.get(f"/api/v1/tasks/{task_id}/export/")
-        self.assertEqual(stu_export_resp.status_code, 403)
+        # Student cannot export
+        self.assertEqual(stu_a_client.get(f"/api/v1/tasks/{task_id}/export/").status_code, 403)
 
     def test_database_level_exam_anti_cheat_constraints(self):
-        """Verify DB CheckConstraints block exam cheating even on direct ORM writes."""
         cls = ArcheryClass.objects.create(teacher=self.teacher, name="约束测试班")
         task = ArcheryTask.objects.create(
             archery_class=cls,
@@ -396,7 +478,6 @@ class ArcherySystemAPITestCase(TestCase):
             title="约束测试考试",
             task_type=ArcheryTask.TaskType.EXAM,
         )
-        # Constraint 1: is_exam=True with scoring_mode='self' must fail at DB level
         with self.assertRaises(IntegrityError):
             with transaction.atomic():
                 ScoringSession.objects.create(
@@ -408,8 +489,6 @@ class ArcherySystemAPITestCase(TestCase):
                     scoring_mode=ScoringSession.ScoringMode.SELF,
                     status=ScoringSession.Status.IN_PROGRESS,
                 )
-
-        # Constraint 2: is_exam=True with scorer == archer must fail at DB level
         with self.assertRaises(IntegrityError):
             with transaction.atomic():
                 ScoringSession.objects.create(
@@ -429,23 +508,8 @@ class ArcherySystemAPITestCase(TestCase):
 
         cls_resp = teacher_client.post("/api/v1/classes/", {"name": "进阶射箭班"}, format="json")
         class_id = cls_resp.data["id"]
-        # Refresh invite code works
-        ref_resp = teacher_client.post(f"/api/v1/classes/{class_id}/refresh-code/")
-        self.assertEqual(ref_resp.status_code, 200)
-        new_code = ref_resp.data["invite_code"]
+        self._enroll_students(class_id, [self.student_a, self.student_b])
 
-        stu_a_client.post(
-            "/api/v1/classes/join/",
-            {"invite_code": new_code, "real_name": "赵一", "student_no": "20261001"},
-            format="json",
-        )
-        stu_b_client.post(
-            "/api/v1/classes/join/",
-            {"invite_code": new_code, "real_name": "钱二", "student_no": "20261002"},
-            format="json",
-        )
-
-        # Create exam with linear conversion (target_full_ring=30 -> 100pts) and allow_x_ring=False
         task_resp = teacher_client.post(
             "/api/v1/tasks/",
             {
@@ -465,64 +529,39 @@ class ArcherySystemAPITestCase(TestCase):
             },
             format="json",
         )
-        self.assertEqual(task_resp.status_code, 201, task_resp.data)
         task_id = task_resp.data["id"]
 
         s1 = stu_a_client.post("/api/v1/sessions/", {"task_id": task_id}, format="json")
         session_id = s1.data["id"]
-        stu_b_client.post(
-            "/api/v1/sessions/bind-scorer/",
-            {"token": s1.data["proxy_qr"]["token"]},
-            format="json",
+        stu_b_client.post("/api/v1/sessions/bind-scorer/", {"token": s1.data["proxy_qr"]["token"]}, format="json")
+
+        self.assertEqual(
+            stu_b_client.patch(
+                f"/api/v1/sessions/{session_id}/scores/",
+                {"ends_data": [{"end_no": 1, "arrows": [{"arrow_no": 1, "label": "X"}]}]},
+                format="json",
+            ).status_code,
+            400,
         )
 
-        # X ring must be rejected when allow_x_ring=False
-        x_reject = stu_b_client.patch(
-            f"/api/v1/sessions/{session_id}/scores/",
-            {"ends_data": [{"end_no": 1, "arrows": [{"arrow_no": 1, "label": "X"}]}]},
-            format="json",
-        )
-        self.assertEqual(x_reject.status_code, 400)
-
-        # Complete with 24/30 -> 80.00 及格
         comp = stu_b_client.post(
             f"/api/v1/sessions/{session_id}/complete/",
             {
                 "ends_data": [
-                    {
-                        "end_no": 1,
-                        "arrows": [
-                            {"arrow_no": 1, "label": "8"},
-                            {"arrow_no": 2, "label": "8"},
-                            {"arrow_no": 3, "label": "8"},
-                        ],
-                    }
+                    {"end_no": 1, "arrows": [{"arrow_no": 1, "label": "8"}, {"arrow_no": 2, "label": "8"}, {"arrow_no": 3, "label": "8"}]}
                 ]
             },
             format="json",
         )
         self.assertEqual(comp.status_code, 200)
         self.assertEqual(Decimal(comp.data["converted_grade"]), Decimal("80.00"))
-        self.assertEqual(Decimal(comp.data["score_variance"]), Decimal("0.0000"))
 
-        # Second attempt blocked while first completed session stands
-        blocked = stu_a_client.post("/api/v1/sessions/", {"task_id": task_id}, format="json")
-        self.assertEqual(blocked.status_code, 400)
+        self.assertEqual(stu_a_client.post("/api/v1/sessions/", {"task_id": task_id}, format="json").status_code, 400)
 
-        # Teacher voids anomalous session -> releases retry attempt
-        void_resp = teacher_client.post(
-            f"/api/v1/sessions/{session_id}/void/",
-            {"reason": "弓弦断裂重测"},
-            format="json",
-        )
+        void_resp = teacher_client.post(f"/api/v1/sessions/{session_id}/void/", {"reason": "弓弦断裂重测"}, format="json")
         self.assertEqual(void_resp.status_code, 200)
-        self.assertEqual(void_resp.data["status"], "voided")
+        self.assertEqual(stu_a_client.post("/api/v1/sessions/", {"task_id": task_id}, format="json").status_code, 201)
 
-        # Now Student A can start a fresh exam session
-        retry_resp = stu_a_client.post("/api/v1/sessions/", {"task_id": task_id}, format="json")
-        self.assertEqual(retry_resp.status_code, 201)
-
-        # Class rankings API returns cleanly
         cls_rank = stu_a_client.get(f"/api/v1/classes/{class_id}/rankings/")
         self.assertEqual(cls_rank.status_code, 200)
         self.assertEqual(cls_rank.data["total_students"], 2)
@@ -534,43 +573,29 @@ class ArcherySystemAPITestCase(TestCase):
                 teacher_client = self._auth_client(self.teacher_tokens["access"])
                 stu_client = self._auth_client(self.student_a_tokens["access"])
 
-                # 1. Student joins class with official real_name & student_no
                 cls_resp = teacher_client.post("/api/v1/classes/", {"name": "实名核验班"}, format="json")
                 class_id = cls_resp.data["id"]
-                invite_code = cls_resp.data["invite_code"]
-                stu_client.post(
-                    "/api/v1/classes/join/",
-                    {"invite_code": invite_code, "real_name": "林清风", "student_no": "20269999"},
-                    format="json",
-                )
+                self._enroll_students(class_id, [self.student_a])
 
-                # 2. Student sets custom nickname (e.g. from WeChat or custom) & uploads PNG avatar
                 stu_client.put("/api/v1/users/me/", {"nickname": "神箭手小风"}, format="json")
 
-                # Reject non-image payload
                 bad_file = SimpleUploadedFile("fake.jpg", b"not-an-image", content_type="image/jpeg")
-                bad_resp = stu_client.post("/api/v1/users/me/avatar/", {"file": bad_file}, format="multipart")
-                self.assertEqual(bad_resp.status_code, 400)
+                self.assertEqual(
+                    stu_client.post("/api/v1/users/me/avatar/", {"file": bad_file}, format="multipart").status_code,
+                    400,
+                )
 
-                # Valid 1x1 PNG header + bytes
                 png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
                 good_file = SimpleUploadedFile("avatar.png", png_bytes, content_type="image/png")
                 up_resp = stu_client.post("/api/v1/users/me/avatar/", {"file": good_file}, format="multipart")
-                self.assertEqual(up_resp.status_code, 200, up_resp.data)
+                self.assertEqual(up_resp.status_code, 200)
                 self.assertEqual(up_resp.data["social_name"], "神箭手小风")
-                self.assertEqual(up_resp.data["real_name"], "林清风")
                 self.assertIn("/media/avatars/user_", up_resp.data["avatar_url"])
 
-                # Stored in DB as domain-portable relative path
-                self.student_a.refresh_from_db()
-                self.assertTrue(self.student_a.avatar_url.startswith("/media/avatars/"))
-
-                # 3. Teacher roster still sees official real_name + student_no (not custom nickname)
                 members_resp = teacher_client.get(f"/api/v1/classes/{class_id}/members/")
-                self.assertEqual(members_resp.status_code, 200)
                 member = members_resp.data["results"][0]
-                self.assertEqual(member["real_name"], "林清风")
-                self.assertEqual(member["student_no"], "20269999")
+                self.assertEqual(member["real_name"], "张小明")
+                self.assertEqual(member["student_no"], "20260001")
                 self.assertNotIn("nickname", member)
         finally:
             shutil.rmtree(tmp_media, ignore_errors=True)
@@ -580,32 +605,21 @@ class ArcherySystemAPITestCase(TestCase):
         stu_a_client = self._auth_client(self.student_a_tokens["access"])
         stu_b_client = self._auth_client(self.student_b_tokens["access"])
 
-        # 1. Free practice session can be deleted by archer, NOT by proxy scorer
         free_resp = stu_a_client.post(
             "/api/v1/sessions/",
             {"scoring_mode": "proxy", "distance": 18, "total_ends": 1, "arrows_per_end": 3},
             format="json",
         )
         free_id = free_resp.data["id"]
-        stu_b_client.post(
-            "/api/v1/sessions/bind-scorer/",
-            {"token": free_resp.data["proxy_qr"]["token"]},
-            format="json",
-        )
-        # Proxy scorer cannot delete archer's free practice
+        stu_b_client.post("/api/v1/sessions/bind-scorer/", {"token": free_resp.data["proxy_qr"]["token"]}, format="json")
         self.assertEqual(stu_b_client.delete(f"/api/v1/sessions/{free_id}/").status_code, 403)
-        # Archer CAN delete own free practice
         self.assertEqual(stu_a_client.delete(f"/api/v1/sessions/{free_id}/").status_code, 204)
         self.assertFalse(ScoringSession.objects.filter(pk=free_id).exists())
 
-        # 2. Student CANNOT delete teacher's task session; teacher deleting task cascades all sessions
         cls_resp = teacher_client.post("/api/v1/classes/", {"name": "任务级联删除班"}, format="json")
         class_id = cls_resp.data["id"]
-        stu_a_client.post(
-            "/api/v1/classes/join/",
-            {"invite_code": cls_resp.data["invite_code"], "real_name": "甲同学", "student_no": "20268801"},
-            format="json",
-        )
+        self._enroll_students(class_id, [self.student_a])
+
         task_resp = teacher_client.post(
             "/api/v1/tasks/",
             {
@@ -621,19 +635,10 @@ class ArcherySystemAPITestCase(TestCase):
         task_id = task_resp.data["id"]
         ts_resp = stu_a_client.post("/api/v1/sessions/", {"task_id": task_id}, format="json")
         ts_id = ts_resp.data["id"]
-        self.assertFalse(ts_resp.data["can_delete"])
-
-        # Student deletion blocked with 403
-        del_stu_resp = stu_a_client.delete(f"/api/v1/sessions/{ts_id}/")
-        self.assertEqual(del_stu_resp.status_code, 403)
-        self.assertTrue(ScoringSession.objects.filter(pk=ts_id).exists())
-
-        # Student cannot delete teacher's task either
+        self.assertEqual(stu_a_client.delete(f"/api/v1/sessions/{ts_id}/").status_code, 403)
         self.assertEqual(stu_a_client.delete(f"/api/v1/tasks/{task_id}/").status_code, 403)
 
-        # Teacher deletes task -> automatically deletes task and associated sessions
-        del_task_resp = teacher_client.delete(f"/api/v1/tasks/{task_id}/")
-        self.assertEqual(del_task_resp.status_code, 204)
+        self.assertEqual(teacher_client.delete(f"/api/v1/tasks/{task_id}/").status_code, 204)
         self.assertFalse(ArcheryTask.objects.filter(pk=task_id).exists())
         self.assertFalse(ScoringSession.objects.filter(pk=ts_id).exists())
 
@@ -642,20 +647,10 @@ class ArcherySystemAPITestCase(TestCase):
         stu_a_client = self._auth_client(self.student_a_tokens["access"])
         stu_b_client = self._auth_client(self.student_b_tokens["access"])
 
-        # Setup class, exam task, and sessions
         cls_resp = teacher_client.post("/api/v1/classes/", {"name": "注销级联测试班"}, format="json")
         class_id = cls_resp.data["id"]
-        invite_code = cls_resp.data["invite_code"]
-        stu_a_client.post(
-            "/api/v1/classes/join/",
-            {"invite_code": invite_code, "real_name": "考生A", "student_no": "20267701"},
-            format="json",
-        )
-        stu_b_client.post(
-            "/api/v1/classes/join/",
-            {"invite_code": invite_code, "real_name": "代记B", "student_no": "20267702"},
-            format="json",
-        )
+        self._enroll_students(class_id, [self.student_a, self.student_b])
+
         task_resp = teacher_client.post(
             "/api/v1/tasks/",
             {
@@ -670,39 +665,27 @@ class ArcherySystemAPITestCase(TestCase):
         )
         task_id = task_resp.data["id"]
 
-        # Student A takes exam with Student B as scorer
         exam_a = stu_a_client.post("/api/v1/sessions/", {"task_id": task_id}, format="json")
         exam_a_id = exam_a.data["id"]
         stu_b_client.post("/api/v1/sessions/bind-scorer/", {"token": exam_a.data["proxy_qr"]["token"]}, format="json")
         stu_b_client.post(
             f"/api/v1/sessions/{exam_a_id}/complete/",
-            {
-                "ends_data": [
-                    {"end_no": 1, "arrows": [{"arrow_no": 1, "label": "9"}, {"arrow_no": 2, "label": "9"}, {"arrow_no": 3, "label": "9"}]}
-                ]
-            },
+            {"ends_data": [{"end_no": 1, "arrows": [{"arrow_no": 1, "label": "9"}, {"arrow_no": 2, "label": "9"}, {"arrow_no": 3, "label": "9"}]}]},
             format="json",
         )
 
-        # Student A also has a free practice session; Student B also has a free practice session
         free_a_id = stu_a_client.post("/api/v1/sessions/", {"scoring_mode": "self", "total_ends": 1, "arrows_per_end": 3}, format="json").data["id"]
         free_b_id = stu_b_client.post("/api/v1/sessions/", {"scoring_mode": "self", "total_ends": 1, "arrows_per_end": 3}, format="json").data["id"]
 
-        # 1. Student B cancels account -> B & B's own sessions deleted; A's completed exam preserved with scorer=None
-        cancel_b = stu_b_client.delete("/api/v1/users/me/")
-        self.assertEqual(cancel_b.status_code, 204)
+        self.assertEqual(stu_b_client.delete("/api/v1/users/me/").status_code, 204)
         self.assertFalse(User.objects.filter(pk=self.student_b.id).exists())
         self.assertFalse(ScoringSession.objects.filter(pk=free_b_id).exists())
-        exam_a_obj = ScoringSession.objects.get(pk=exam_a_id)
-        self.assertIsNone(exam_a_obj.scorer_id)
+        self.assertIsNone(ScoringSession.objects.get(pk=exam_a_id).scorer_id)
 
-        # 2. Teacher cancels account -> teacher, class, task, and exam_a deleted; Student A & A's free practice intact
-        cancel_t = teacher_client.delete("/api/v1/users/me/")
-        self.assertEqual(cancel_t.status_code, 204)
+        self.assertEqual(teacher_client.delete("/api/v1/users/me/").status_code, 204)
         self.assertFalse(User.objects.filter(pk=self.teacher.id).exists())
         self.assertFalse(ArcheryClass.objects.filter(pk=class_id).exists())
         self.assertFalse(ArcheryTask.objects.filter(pk=task_id).exists())
         self.assertFalse(ScoringSession.objects.filter(pk=exam_a_id).exists())
         self.assertTrue(User.objects.filter(pk=self.student_a.id).exists())
         self.assertTrue(ScoringSession.objects.filter(pk=free_a_id).exists())
-

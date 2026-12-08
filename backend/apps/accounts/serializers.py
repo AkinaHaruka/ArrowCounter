@@ -1,4 +1,4 @@
-"""Serializers for accounts and WeChat auth."""
+"""Serializers for account login, password change, and user profiles."""
 from rest_framework import serializers
 
 from .models import User
@@ -12,10 +12,41 @@ def _resolve_avatar_url(avatar_url: str, request) -> str:
     return avatar_url
 
 
-class WeChatLoginSerializer(serializers.Serializer):
-    code = serializers.CharField(max_length=128, help_text="wx.login() 返回的临时登录凭证 code")
-    nickname = serializers.CharField(max_length=64, required=False, allow_blank=True, default="")
-    avatar_url = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
+class LoginSerializer(serializers.Serializer):
+    username = serializers.CharField(
+        max_length=150,
+        help_text="登录账号（学生填学号，教师填管理员分配的账号或工号）",
+    )
+    password = serializers.CharField(
+        max_length=128,
+        write_only=True,
+        trim_whitespace=False,
+    )
+
+
+class ChangePasswordSerializer(serializers.Serializer):
+    old_password = serializers.CharField(
+        max_length=128,
+        write_only=True,
+        trim_whitespace=False,
+    )
+    new_password = serializers.CharField(
+        max_length=128,
+        write_only=True,
+        trim_whitespace=False,
+    )
+    confirm_password = serializers.CharField(
+        max_length=128,
+        write_only=True,
+        required=False,
+        trim_whitespace=False,
+    )
+
+    def validate(self, attrs):
+        confirm = attrs.get("confirm_password")
+        if confirm is not None and attrs["new_password"] != confirm:
+            raise serializers.ValidationError({"confirm_password": "两次输入的新密码不一致。"})
+        return attrs
 
 
 class UserBriefSerializer(serializers.ModelSerializer):
@@ -60,6 +91,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "display_name",
             "social_name",
             "avatar_url",
+            "must_change_password",
             "profile_completed",
             "joined_class_count",
             "managed_class_count",
@@ -69,8 +101,10 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "id",
             "username",
             "role",
+            "student_no",
             "display_name",
             "social_name",
+            "must_change_password",
             "profile_completed",
             "joined_class_count",
             "managed_class_count",
@@ -91,19 +125,6 @@ class UserProfileSerializer(serializers.ModelSerializer):
         if obj.is_teacher and hasattr(obj, "teaching_classes"):
             return obj.teaching_classes.filter(is_active=True).count()
         return 0
-
-    def validate_student_no(self, value: str | None) -> str | None:
-        if value is None:
-            return None
-        cleaned = value.strip()
-        if not cleaned:
-            return None
-        qs = User.objects.filter(student_no=cleaned)
-        if self.instance is not None:
-            qs = qs.exclude(pk=self.instance.pk)
-        if qs.exists():
-            raise serializers.ValidationError("该学号/工号已被其他账号绑定，请核对后重试。")
-        return cleaned
 
     def validate_real_name(self, value: str) -> str:
         return value.strip()

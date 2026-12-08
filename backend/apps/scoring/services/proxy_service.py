@@ -13,7 +13,7 @@ from ..models import ProxyInviteToken, ScoringSession
 
 
 def extract_token_from_input(raw_value: str) -> str:
-    """Accept either a bare token or a full 'dhuarrow://proxy?token=...' QR payload."""
+    """Accept a bare token, standard query URL (?token=...), or HashRouter URL (/#/proxy?token=...)."""
     text = (raw_value or "").strip()
     if not text:
         raise BusinessError("缺少代记二维码凭证。", code="missing_proxy_token", status_code=400)
@@ -23,6 +23,12 @@ def extract_token_from_input(raw_value: str) -> str:
         token_list = qs.get("token")
         if token_list and token_list[0].strip():
             return token_list[0].strip()
+        # HashRouter URLs carry query parameters inside fragment (e.g. /#/proxy?token=xxx)
+        if parsed.fragment and "token=" in parsed.fragment:
+            frag_qs = parse_qs(urlparse(parsed.fragment).query)
+            frag_tokens = frag_qs.get("token")
+            if frag_tokens and frag_tokens[0].strip():
+                return frag_tokens[0].strip()
     return text
 
 

@@ -1,13 +1,16 @@
-"""WeChat auth, JWT issuing, and teacher Admin group helpers."""
-import hashlib
+"""Account authentication, password lifecycle, avatar upload, and Admin role helpers."""
 import logging
+import secrets
 import uuid
 
-import requests
 from django.conf import settings
 from django.contrib.auth.models import Group, Permission
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.files.storage import default_storage
 from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.common.exceptions import BusinessError
@@ -17,6 +20,80 @@ from .models import User
 logger = logging.getLogger(__name__)
 
 AVATAR_SUBDIR = "avatars"
+
+# Unambiguous random password character sets (excluding 0, O, o, 1, I, l)
+_PWD_UPPER = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+_PWD_LOWER = "abcdefghijkmnpqrstuvwxyz"
+_PWD_DIGITS = "23456789"
+_PWD_ALL = _PWD_UPPER + _PWD_LOWER + _PWD_DIGITS
+
+TEACHER_GROUP_NAME = "Teachers"
+TEACHER_MODEL_PERMISSIONS = [
+    ("classes", "archeryclass", ["view", "add", "change"]),
+    ("classes", "classmembership", ["view", "add", "change", "delete"]),
+    ("classes", "archerytask", ["view", "add", "change", "delete"]),
+    ("scoring", "scoringsession", ["view", "change", "delete"]),
+    ("scoring", "proxyinvitetoken", ["view"]),
+    ("accounts", "user", ["view"]),
+]
+
+
+def generate_initial_password(length: int = 8) -> str:
+    """Generate an unambiguous random password guaranteed to mix upper, lower, and digits."""
+    length = max(8, length)
+    chars = [
+        secrets.choice(_PWD_UPPER),
+        secrets.choice(_PWD_LOWER),
+        secrets.choice(_PWD_DIGITS),
+        *(secrets.choice(_PWD_ALL) for _ in range(length - 3)),
+    ]
+    secrets.SystemRandom().shuffle(chars)
+    return "".join(chars)
+
+
+def authenticate_account(identifier: str, password: str) -> User:
+    """Authenticate a student or teacher by username or student_no + password."""
+    clean_id = (identifier or "").strip()
+    if not clean_id or not password:
+        raise BusinessError("请输入账号和密码。", code="missing_credentials", status_code=400)
+
+    user = User.objects.filter(Q(username=clean_id) | Q(student_no=clean_id)).first()
+    if not user or not user.check_password(password):
+        raise BusinessError("账号或密码错误，请核对后重试。", code="invalid_credentials", status_code=401)
+    if not user.is_active:
+        raise BusinessError("该账号已被停用，请联系管理员。", code="account_inactive", status_code=403)
+
+    user.last_login = timezone.now()
+    user.save(update_fields=["last_login"])
+    return user
+
+
+def change_user_password(user: User, old_password: str, new_password: str) -> None:
+    """Verify current password, validate and apply new password, and clear must_change_password."""
+    if not user.check_password(old_password):
+        raise BusinessError("原密码不正确。", code="invalid_old_password", status_code=400)
+    if old_password == new_password:
+        raise BusinessError("新密码不能与原密码相同。", code="same_password", status_code=400)
+
+    try:
+        validate_password(new_password, user=user)
+    except DjangoValidationError as exc:
+        raise BusinessError(exc.messages[0], code="weak_password", status_code=400)
+
+    user.set_password(new_password)
+    user.must_change_password = False
+    user.save(update_fields=["password", "must_change_password", "updated_at"])
+
+
+def reset_student_password(student: User) -> str:
+    """Reset a student's password to a fresh 8-char random password and require change on login."""
+    if student.is_superuser or student.is_teacher:
+        raise BusinessError("仅支持为学生账号重置密码。", code="cannot_reset_staff", status_code=403)
+    new_password = generate_initial_password(8)
+    student.set_password(new_password)
+    student.must_change_password = True
+    student.save(update_fields=["password", "must_change_password", "updated_at"])
+    return new_password
 
 
 def _detect_image_extension(header_bytes: bytes) -> str | None:
@@ -59,7 +136,6 @@ def save_user_avatar(user: User, uploaded_file) -> str:
     user.avatar_url = relative_url
     user.save(update_fields=["avatar_url", "updated_at"])
 
-    # Clean up previous locally stored avatar file if applicable
     media_prefix = f"{settings.MEDIA_URL}{AVATAR_SUBDIR}/"
     if old_avatar_url.startswith(media_prefix):
         old_rel_path = old_avatar_url[len(settings.MEDIA_URL):]
@@ -70,117 +146,6 @@ def save_user_avatar(user: User, uploaded_file) -> str:
                 logger.warning("Failed to remove previous avatar file: %s", old_rel_path)
 
     return relative_url
-
-TEACHER_GROUP_NAME = "Teachers"
-TEACHER_MODEL_PERMISSIONS = [
-    ("classes", "archeryclass", ["view", "add", "change"]),
-    ("classes", "classmembership", ["view", "add", "change", "delete"]),
-    ("classes", "archerytask", ["view", "add", "change"]),
-    ("scoring", "scoringsession", ["view", "change"]),
-    ("scoring", "proxyinvitetoken", ["view"]),
-    ("accounts", "user", ["view"]),
-]
-
-
-def exchange_wechat_code(code: str) -> dict:
-    """Exchange wx.login code for WeChat openid (supports dev mock mode)."""
-    code = (code or "").strip()
-    if not code:
-        raise BusinessError("缺少微信登录 code。", code="missing_wechat_code", status_code=400)
-
-    has_real_creds = (
-        bool(settings.WECHAT_APP_ID)
-        and bool(settings.WECHAT_APP_SECRET)
-        and settings.WECHAT_APP_ID != "your-wechat-appid"
-    )
-
-    if settings.WECHAT_MOCK_LOGIN and (code.startswith("mock_") or not has_real_creds):
-        if code.startswith("mock_"):
-            suffix = code[5:].strip() or "default"
-            openid = f"mock_openid_{suffix[:40]}"
-        else:
-            digest = hashlib.sha256(code.encode("utf-8")).hexdigest()[:20]
-            openid = f"mock_openid_{digest}"
-        return {"openid": openid, "unionid": None}
-
-    if not has_real_creds:
-        raise BusinessError(
-            "服务端尚未配置微信小程序 APP_ID 或 APP_SECRET。",
-            code="wechat_not_configured",
-            status_code=500,
-        )
-
-    try:
-        resp = requests.get(
-            "https://api.weixin.qq.com/sns/jscode2session",
-            params={
-                "appid": settings.WECHAT_APP_ID,
-                "secret": settings.WECHAT_APP_SECRET,
-                "js_code": code,
-                "grant_type": "authorization_code",
-            },
-            timeout=8,
-        )
-        resp.raise_for_status()
-        data = resp.json()
-    except requests.RequestException as exc:
-        logger.exception("WeChat jscode2session request failed: %s", exc)
-        raise BusinessError("微信登录服务暂时不可用，请稍后重试。", code="wechat_api_error", status_code=502)
-
-    if data.get("errcode"):
-        logger.warning("WeChat jscode2session error: %s", data)
-        raise BusinessError(
-            f"微信登录校验失败：{data.get('errmsg', 'invalid code')}",
-            code="wechat_auth_failed",
-            status_code=401,
-        )
-
-    openid = data.get("openid")
-    if not openid:
-        raise BusinessError("微信未返回有效 OpenID。", code="wechat_missing_openid", status_code=502)
-
-    return {
-        "openid": openid,
-        "unionid": data.get("unionid"),
-    }
-
-
-@transaction.atomic
-def get_or_create_wechat_user(
-    openid: str,
-    unionid: str | None = None,
-    nickname: str = "",
-    avatar_url: str = "",
-) -> tuple[User, bool]:
-    """Find or create a User by WeChat OpenID."""
-    user = User.objects.filter(openid=openid).first()
-    if user:
-        updated_fields = []
-        if unionid and not user.unionid:
-            user.unionid = unionid
-            updated_fields.append("unionid")
-        if nickname and not user.nickname:
-            user.nickname = nickname[:64]
-            updated_fields.append("nickname")
-        if avatar_url and not user.avatar_url:
-            user.avatar_url = avatar_url[:500]
-            updated_fields.append("avatar_url")
-        if updated_fields:
-            user.save(update_fields=updated_fields + ["updated_at"])
-        return user, False
-
-    short_id = uuid.uuid4().hex[:10]
-    user = User.objects.create(
-        username=f"wx_{short_id}",
-        openid=openid,
-        unionid=unionid,
-        role=User.Role.STUDENT,
-        nickname=(nickname[:64] if nickname else f"射箭手_{short_id[:6]}"),
-        avatar_url=avatar_url[:500] if avatar_url else "",
-    )
-    user.set_unusable_password()
-    user.save(update_fields=["password"])
-    return user, True
 
 
 def issue_tokens_for_user(user: User) -> dict:
@@ -241,7 +206,7 @@ def delete_user_account(user: User) -> dict:
     """Permanently delete a user account and cascade all owned sessions/classes/tasks."""
     if user.is_superuser:
         raise BusinessError(
-            "超级管理员账号不支持在小程序端注销，请在后台管理处理。",
+            "超级管理员账号不支持在前端注销，请在后台管理处理。",
             code="superuser_cannot_self_delete",
             status_code=403,
         )
@@ -249,7 +214,6 @@ def delete_user_account(user: User) -> dict:
     from apps.classes.models import ArcheryClass, ArcheryTask
     from apps.scoring.models import ScoringSession
 
-    # 1. Release any OTHER user's in-progress proxy session where this user was the locked scorer
     ScoringSession.objects.filter(
         scorer=user,
         status=ScoringSession.Status.IN_PROGRESS,
@@ -259,7 +223,6 @@ def delete_user_account(user: User) -> dict:
         status=ScoringSession.Status.WAITING_SCORER,
     )
 
-    # 2. Remove locally uploaded avatar file if present
     old_avatar_url = user.avatar_url or ""
     media_prefix = f"{settings.MEDIA_URL}{AVATAR_SUBDIR}/"
     if old_avatar_url.startswith(media_prefix):
@@ -270,18 +233,12 @@ def delete_user_account(user: User) -> dict:
             except OSError:
                 logger.warning("Failed to delete avatar on account cancellation: %s", old_rel_path)
 
-    # 3. Collect summary counts before cascading delete
     deleted_classes = ArcheryClass.objects.filter(teacher=user).count()
-    deleted_tasks = ArcheryTask.objects.filter(
-        archery_class__teacher=user
-    ).count()
+    deleted_tasks = ArcheryTask.objects.filter(archery_class__teacher=user).count()
     deleted_own_sessions = ScoringSession.objects.filter(archer=user).count()
 
-    # 4. If user is a teacher (or owns classes/tasks), delete classes & tasks explicitly first
     ArcheryClass.objects.filter(teacher=user).delete()
     ArcheryTask.objects.filter(created_by=user).delete()
-
-    # 5. Delete all remaining scoring sessions shot by this user, then delete user
     ScoringSession.objects.filter(archer=user).delete()
     user.delete()
 

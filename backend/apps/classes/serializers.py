@@ -1,9 +1,7 @@
 """Serializers for ArcheryClass, ClassMembership, and ArcheryTask."""
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import transaction
 from rest_framework import serializers
 
-from apps.accounts.models import User
 from apps.accounts.serializers import UserBriefSerializer
 
 from .models import ArcheryClass, ArcheryTask, ClassMembership
@@ -22,9 +20,7 @@ class ArcheryClassSerializer(serializers.ModelSerializer):
             "id",
             "name",
             "semester",
-            "invite_code",
             "description",
-            "allow_join",
             "is_active",
             "teacher",
             "member_count",
@@ -33,7 +29,7 @@ class ArcheryClassSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["id", "invite_code", "teacher", "created_at", "updated_at"]
+        read_only_fields = ["id", "teacher", "created_at", "updated_at"]
 
     def get_member_count(self, obj: ArcheryClass) -> int:
         if hasattr(obj, "active_member_count"):
@@ -55,7 +51,7 @@ class ArcheryClassSerializer(serializers.ModelSerializer):
 class ArcheryClassCreateUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = ArcheryClass
-        fields = ["name", "semester", "description", "allow_join", "is_active"]
+        fields = ["name", "semester", "description", "is_active"]
 
     def validate_name(self, value: str) -> str:
         cleaned = value.strip()
@@ -64,63 +60,14 @@ class ArcheryClassCreateUpdateSerializer(serializers.ModelSerializer):
         return cleaned
 
 
-class JoinClassSerializer(serializers.Serializer):
-    invite_code = serializers.CharField(max_length=12)
-    real_name = serializers.CharField(max_length=50)
-    student_no = serializers.CharField(max_length=32)
-
-    def validate_invite_code(self, value: str) -> str:
-        return value.strip().upper()
-
-    def validate_real_name(self, value: str) -> str:
-        cleaned = value.strip()
-        if not cleaned:
-            raise serializers.ValidationError("请填写真实姓名。")
-        return cleaned
-
-    def validate_student_no(self, value: str) -> str:
-        cleaned = value.strip()
-        if not cleaned:
-            raise serializers.ValidationError("请填写学号。")
-        request = self.context["request"]
-        if User.objects.filter(student_no=cleaned).exclude(pk=request.user.pk).exists():
-            raise serializers.ValidationError("该学号已被其他账号绑定，请联系授课教师核实。")
-        return cleaned
-
-    def validate(self, attrs):
-        archery_class = ArcheryClass.objects.filter(
-            invite_code=attrs["invite_code"],
-            is_active=True,
-        ).first()
-        if not archery_class:
-            raise serializers.ValidationError({"invite_code": "班级邀请码无效或班级已归档。"})
-        if not archery_class.allow_join:
-            raise serializers.ValidationError({"invite_code": "该班级当前已关闭新成员加入。"})
-        attrs["archery_class"] = archery_class
-        return attrs
-
-    @transaction.atomic
-    def save(self, **kwargs):
-        user: User = self.context["request"].user
-        archery_class: ArcheryClass = self.validated_data["archery_class"]
-
-        user.real_name = self.validated_data["real_name"]
-        user.student_no = self.validated_data["student_no"]
-        user.save(update_fields=["real_name", "student_no", "updated_at"])
-
-        membership, _ = ClassMembership.objects.update_or_create(
-            archery_class=archery_class,
-            student=user,
-            defaults={"status": ClassMembership.Status.ACTIVE},
-        )
-        return membership
-
-
 class ClassMemberSerializer(serializers.ModelSerializer):
     student_id = serializers.IntegerField(source="student.id", read_only=True)
     real_name = serializers.CharField(source="student.real_name", read_only=True)
     display_name = serializers.CharField(source="student.display_name", read_only=True)
     student_no = serializers.CharField(source="student.student_no", read_only=True)
+    must_change_password = serializers.BooleanField(
+        source="student.must_change_password", read_only=True
+    )
     completed_tasks_count = serializers.SerializerMethodField()
 
     class Meta:
@@ -131,6 +78,7 @@ class ClassMemberSerializer(serializers.ModelSerializer):
             "real_name",
             "display_name",
             "student_no",
+            "must_change_password",
             "status",
             "joined_at",
             "completed_tasks_count",
@@ -360,7 +308,6 @@ class ArcheryTaskCreateUpdateSerializer(serializers.ModelSerializer):
                 if "max_attempts" not in attrs:
                     attrs["max_attempts"] = 1
         else:
-            # Prevent changing immutable spec fields after students have already started/submitted
             from apps.scoring.models import ScoringSession
 
             has_sessions = ScoringSession.objects.filter(
@@ -373,7 +320,6 @@ class ArcheryTaskCreateUpdateSerializer(serializers.ModelSerializer):
                         raise serializers.ValidationError(
                             {field: "该任务已有学生参与记录，不能修改核心规格参数（类型/距离/组数/箭数）。"}
                         )
-            # Class cannot be moved after creation
             attrs.pop("archery_class", None)
             new_type = attrs.get("task_type", instance.task_type)
             if new_type == ArcheryTask.TaskType.EXAM:

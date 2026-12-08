@@ -2,15 +2,17 @@
 from django.urls import path
 
 from .views import (
+    ChangePasswordView,
     CurrentUserView,
+    LoginView,
     StatelessTokenRefreshView,
     UserAvatarUploadView,
-    WeChatLoginView,
 )
 
 urlpatterns = [
-    path("auth/wechat-login/", WeChatLoginView.as_view(), name="wechat-login"),
+    path("auth/login/", LoginView.as_view(), name="auth-login"),
     path("auth/token/refresh/", StatelessTokenRefreshView.as_view(), name="token-refresh"),
+    path("auth/change-password/", ChangePasswordView.as_view(), name="auth-change-password"),
     path("users/me/", CurrentUserView.as_view(), name="current-user"),
     path("users/me/avatar/", UserAvatarUploadView.as_view(), name="user-avatar-upload"),
 ]

@@ -1,4 +1,4 @@
-"""Custom User model supporting WeChat OpenID login and Django Admin teachers."""
+"""Custom User model supporting student_no/username + password login and mandatory first-login password change."""
 from django.contrib.auth.models import AbstractUser
 from django.db import models
 from django.db.models import Q
@@ -9,20 +9,6 @@ class User(AbstractUser):
         STUDENT = "student", "学生"
         TEACHER = "teacher", "教师"
 
-    openid = models.CharField(
-        "微信 OpenID",
-        max_length=64,
-        unique=True,
-        null=True,
-        blank=True,
-        db_index=True,
-    )
-    unionid = models.CharField(
-        "微信 UnionID",
-        max_length=64,
-        null=True,
-        blank=True,
-    )
     role = models.CharField(
         "角色",
         max_length=16,
@@ -45,6 +31,11 @@ class User(AbstractUser):
         blank=True,
         help_text="支持相对路径 /media/avatars/...（自动适配当前域名）或完整图片 URL。",
     )
+    must_change_password = models.BooleanField(
+        "首次登录需修改密码",
+        default=False,
+        help_text="批量导入或教师重置密码后自动置为 True，用户修改密码后恢复为 False。",
+    )
     created_at = models.DateTimeField("创建时间", auto_now_add=True)
     updated_at = models.DateTimeField("更新时间", auto_now=True)
 
@@ -61,11 +52,8 @@ class User(AbstractUser):
         ]
 
     def save(self, *args, **kwargs):
-        # Normalize empty strings to None for nullable unique fields
         if self.student_no == "":
             self.student_no = None
-        if self.openid == "":
-            self.openid = None
         super().save(*args, **kwargs)
 
     @property
@@ -79,7 +67,7 @@ class User(AbstractUser):
 
     @property
     def social_name(self) -> str:
-        """Personal social display name (prefers custom/WeChat nickname)."""
+        """Personal social display name (prefers custom nickname)."""
         return self.nickname or self.real_name or self.username
 
     @property

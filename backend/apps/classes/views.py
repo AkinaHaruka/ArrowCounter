@@ -1,4 +1,4 @@
-"""Views for class management, memberships, unified tasks, rankings, and export."""
+"""Views for class management, roster batch import, password reset, tasks, rankings, and export."""
 from django.conf import settings
 from django.core.signing import BadSignature, SignatureExpired, TimestampSigner
 from django.db.models import Count, Q
@@ -6,9 +6,10 @@ from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
-from apps.accounts.serializers import UserProfileSerializer
+from apps.accounts.services import reset_student_password
 from apps.common.exceptions import BusinessError
 from apps.common.permissions import IsClassTeacher, IsTeacher
 
@@ -20,7 +21,12 @@ from .serializers import (
     ArcheryTaskDetailSerializer,
     ArcheryTaskListSerializer,
     ClassMemberSerializer,
-    JoinClassSerializer,
+)
+from .services.roster_import import (
+    build_initial_passwords_excel_response,
+    build_roster_template_excel_response,
+    import_students_into_class,
+    parse_roster_input,
 )
 
 EXPORT_SIGNER_SALT = "dhuarrow.task.excel.export"
@@ -37,14 +43,21 @@ def _user_can_access_class(user, archery_class: ArcheryClass) -> bool:
 
 
 class ArcheryClassViewSet(viewsets.ModelViewSet):
-    """CRUD and membership operations for ArcheryClass."""
+    """CRUD, teacher-driven roster import, password reset, and class rankings."""
 
     http_method_names = ["get", "post", "put", "patch", "delete", "head", "options"]
 
     def get_permissions(self):
-        if self.action in ("create",):
+        if self.action in ("create", "import_template"):
             return [permissions.IsAuthenticated(), IsTeacher()]
-        if self.action in ("partial_update", "update", "destroy", "refresh_code", "remove_member"):
+        if self.action in (
+            "partial_update",
+            "update",
+            "destroy",
+            "import_students",
+            "remove_member",
+            "reset_member_password",
+        ):
             return [permissions.IsAuthenticated(), IsClassTeacher()]
         return [permissions.IsAuthenticated()]
 
@@ -88,7 +101,6 @@ class ArcheryClassViewSet(viewsets.ModelViewSet):
         return Response(output.data, status=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
-        # WeChat Mini Program wx.request does not support PATCH on iOS; treat PUT as partial update
         return self.partial_update(request, *args, **kwargs)
 
     def partial_update(self, request, *args, **kwargs):
@@ -100,33 +112,31 @@ class ArcheryClassViewSet(viewsets.ModelViewSet):
         return Response(output.data)
 
     def destroy(self, request, *args, **kwargs):
-        # Soft-archive instead of destructive delete to preserve exam history
         instance = self.get_object()
         instance.is_active = False
-        instance.allow_join = False
-        instance.save(update_fields=["is_active", "allow_join", "updated_at"])
+        instance.save(update_fields=["is_active", "updated_at"])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
-    @action(detail=True, methods=["post"], url_path="refresh-code")
-    def refresh_code(self, request, pk=None):
-        archery_class = self.get_object()
-        new_code = archery_class.regenerate_invite_code()
-        return Response({"id": archery_class.id, "invite_code": new_code})
+    @action(detail=False, methods=["get"], url_path="import-template")
+    def import_template(self, request):
+        """Download blank .xlsx roster template (学号, 姓名)."""
+        return build_roster_template_excel_response()
 
-    @action(detail=False, methods=["post"], url_path="join")
-    def join(self, request):
-        serializer = JoinClassSerializer(data=request.data, context={"request": request})
-        serializer.is_valid(raise_exception=True)
-        membership = serializer.save()
-        return Response(
-            {
-                "class_id": membership.archery_class_id,
-                "class_name": membership.archery_class.name,
-                "membership_status": membership.status,
-                "user": UserProfileSerializer(request.user, context={"request": request}).data,
-            },
-            status=status.HTTP_200_OK,
-        )
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="import-students",
+        parser_classes=[MultiPartParser, FormParser, JSONParser],
+    )
+    def import_students(self, request, pk=None):
+        """Batch import students via .xlsx/.csv file or pasted text and return one-time initial-password .xlsx."""
+        archery_class = self.get_object()
+        uploaded_file = request.FILES.get("file")
+        raw_text = request.data.get("text", "") if hasattr(request, "data") else ""
+
+        rows = parse_roster_input(uploaded_file=uploaded_file, raw_text=str(raw_text or ""))
+        summary = import_students_into_class(archery_class, rows)
+        return build_initial_passwords_excel_response(archery_class, summary)
 
     @action(detail=True, methods=["get"], url_path="members")
     def members(self, request, pk=None):
@@ -169,6 +179,33 @@ class ArcheryClassViewSet(viewsets.ModelViewSet):
         membership.save(update_fields=["status", "updated_at"])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path=r"members/(?P<student_id>\d+)/reset-password",
+    )
+    def reset_member_password(self, request, pk=None, student_id=None):
+        """Reset a forgotten student password to a new 8-char random password (one-time response)."""
+        archery_class = self.get_object()
+        membership = get_object_or_404(
+            ClassMembership.objects.select_related("student"),
+            archery_class=archery_class,
+            student_id=student_id,
+            status=ClassMembership.Status.ACTIVE,
+        )
+        student = membership.student
+        new_password = reset_student_password(student)
+        return Response(
+            {
+                "student_id": student.id,
+                "student_no": student.student_no or student.username,
+                "real_name": student.real_name or student.display_name,
+                "new_password": new_password,
+                "must_change_password": True,
+            },
+            status=status.HTTP_200_OK,
+        )
+
     @action(detail=True, methods=["get"], url_path="rankings")
     def rankings(self, request, pk=None):
         archery_class = self.get_object()
@@ -194,7 +231,6 @@ class ArcheryTaskViewSet(viewsets.ModelViewSet):
 
     def get_permissions(self):
         if self.action == "export" and self.request.query_params.get("download_token"):
-            # Signed stateless download token validated inside export()
             return [permissions.AllowAny()]
         if self.action == "create":
             return [permissions.IsAuthenticated(), IsTeacher()]
@@ -208,7 +244,6 @@ class ArcheryTaskViewSet(viewsets.ModelViewSet):
         user = self.request.user
         base_qs = ArcheryTask.objects.select_related("archery_class", "archery_class__teacher", "created_by")
 
-        # Allow signed export endpoint to fetch task by pk before validating token signature
         if self.action == "export" and self.request.query_params.get("download_token"):
             return base_qs
 
@@ -286,7 +321,7 @@ class ArcheryTaskViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"], url_path="export-link")
     def export_link(self, request, pk=None):
-        """Generate a short-lived stateless signed download link for Mini Program wx.downloadFile."""
+        """Generate a short-lived stateless signed download link."""
         task = self.get_object()
         signer = TimestampSigner(salt=EXPORT_SIGNER_SALT)
         signed_token = signer.sign(f"{task.id}:{request.user.id}")

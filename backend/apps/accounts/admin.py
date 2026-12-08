@@ -1,10 +1,10 @@
-"""Django Admin configuration for User management & manual teacher grants."""
+"""Django Admin configuration for User management & teacher role grants."""
 from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.db.models import Q
 
 from .models import User
-from .services import grant_teacher_role, revoke_teacher_role
+from .services import ensure_teacher_group, grant_teacher_role, revoke_teacher_role
 
 
 @admin.register(User)
@@ -15,18 +15,18 @@ class UserAdmin(BaseUserAdmin):
         "real_name",
         "student_no",
         "role",
+        "must_change_password",
         "is_staff",
-        "openid_short",
         "created_at",
     )
-    list_filter = ("role", "is_staff", "is_active", "created_at")
-    search_fields = ("username", "real_name", "student_no", "nickname", "openid")
+    list_filter = ("role", "must_change_password", "is_staff", "is_active", "created_at")
+    search_fields = ("username", "real_name", "student_no", "nickname")
     ordering = ("-created_at",)
-    readonly_fields = ("openid", "unionid", "created_at", "updated_at", "last_login", "date_joined")
+    readonly_fields = ("created_at", "updated_at", "last_login", "date_joined")
 
     fieldsets = BaseUserAdmin.fieldsets + (
         (
-            "射箭系统与微信档案",
+            "射箭系统档案",
             {
                 "fields": (
                     "role",
@@ -34,8 +34,7 @@ class UserAdmin(BaseUserAdmin):
                     "student_no",
                     "nickname",
                     "avatar_url",
-                    "openid",
-                    "unionid",
+                    "must_change_password",
                     "created_at",
                     "updated_at",
                 )
@@ -43,13 +42,31 @@ class UserAdmin(BaseUserAdmin):
         ),
     )
 
+    add_fieldsets = BaseUserAdmin.add_fieldsets + (
+        (
+            "射箭系统档案",
+            {
+                "fields": (
+                    "role",
+                    "real_name",
+                    "student_no",
+                    "must_change_password",
+                )
+            },
+        ),
+    )
+
     actions = ["action_grant_teacher", "action_revoke_teacher"]
 
-    @admin.display(description="OpenID")
-    def openid_short(self, obj: User) -> str:
-        if not obj.openid:
-            return "-"
-        return f"{obj.openid[:10]}..." if len(obj.openid) > 12 else obj.openid
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        # Automatically attach teacher Admin group when a superuser creates/marks a teacher
+        if request.user.is_superuser and obj.role == User.Role.TEACHER and not obj.is_superuser:
+            if not obj.is_staff:
+                obj.is_staff = True
+                obj.save(update_fields=["is_staff"])
+            group = ensure_teacher_group()
+            obj.groups.add(group)
 
     @admin.action(description="授予教师权限（同时开通受限后台管理权限）")
     def action_grant_teacher(self, request, queryset):
@@ -81,16 +98,13 @@ class UserAdmin(BaseUserAdmin):
         qs = super().get_queryset(request)
         if request.user.is_superuser:
             return qs
-        # Staff teachers can only view themselves and students enrolled in their own classes
         return qs.filter(
             Q(pk=request.user.pk)
             | Q(class_memberships__archery_class__teacher=request.user)
         ).distinct()
 
     def has_change_permission(self, request, obj=None):
-        if request.user.is_superuser:
-            return True
-        return False
+        return request.user.is_superuser
 
     def has_delete_permission(self, request, obj=None):
         return request.user.is_superuser

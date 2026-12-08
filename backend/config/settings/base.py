@@ -154,24 +154,33 @@ SIMPLE_JWT = {
 }
 
 SPECTACULAR_SETTINGS = {
-    "TITLE": "DHUArrow 射箭计分小程序 API",
-    "DESCRIPTION": "前后端分离射箭环数记录、扫码代记、班级任务与考试管理系统 RESTful API",
-    "VERSION": "1.0.0",
+    "TITLE": "DHUArrow 射箭计分系统 API",
+    "DESCRIPTION": "前后端分离射箭环数记录、扫码代记、班级花名册批量导入、任务与考试管理系统 RESTful API",
+    "VERSION": "2.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
 }
-
-# WeChat Mini Program settings
-WECHAT_APP_ID = os.getenv("WECHAT_APP_ID", "")
-WECHAT_APP_SECRET = os.getenv("WECHAT_APP_SECRET", "")
-WECHAT_MOCK_LOGIN = os.getenv("WECHAT_MOCK_LOGIN", "False").lower() in ("1", "true", "yes")
 
 # Business settings
 PROXY_QR_EXPIRE_SECONDS = int(os.getenv("PROXY_QR_EXPIRE_SECONDS", "300"))
 EXPORT_LINK_EXPIRE_SECONDS = int(os.getenv("EXPORT_LINK_EXPIRE_SECONDS", "180"))
 
-# CORS
+# CORS (Cloudflare Pages / Mobile H5 SPA cross-origin support)
 CORS_ALLOWED_ORIGINS = [
-    origin.strip()
+    origin.strip().rstrip("/")
     for origin in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",")
+    if origin.strip()
+]
+CORS_ALLOW_ALL_ORIGINS = os.getenv("CORS_ALLOW_ALL_ORIGINS", "False").lower() in ("1", "true", "yes")
+CORS_EXPOSE_HEADERS = [
+    "Content-Disposition",
+    "X-Import-Total",
+    "X-Import-Created",
+    "X-Import-Existing",
+    "X-Import-Skipped",
+]
+
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip().rstrip("/")
+    for origin in os.getenv("CSRF_TRUSTED_ORIGINS", "").split(",")
     if origin.strip()
 ]

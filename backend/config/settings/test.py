@@ -4,7 +4,6 @@ import os
 from .base import *  # noqa: F401, F403
 
 DEBUG = False
-WECHAT_MOCK_LOGIN = True
 PASSWORD_HASHERS = [
     "django.contrib.auth.hashers.MD5PasswordHasher",
 ]

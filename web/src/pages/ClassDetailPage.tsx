@@ -1,0 +1,493 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import {
+  ChevronRight,
+  Copy,
+  Download,
+  FileSpreadsheet,
+  KeyRound,
+  Plus,
+  ShieldCheck,
+  Upload,
+  UserMinus,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { LoadingState, MobileFrame, TopBar, WeChatDownloadHint } from '@/components/layout/AppShell';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Dialog } from '@/components/ui/dialog';
+import { Textarea } from '@/components/ui/input';
+import { SegmentedTabs } from '@/components/ui/switch';
+import { cn } from '@/lib/utils';
+import {
+  downloadRosterTemplate,
+  getClassDetail,
+  getClassRankings,
+  importClassStudents,
+  listClassMembers,
+  removeClassMember,
+  resetStudentPassword,
+} from '@/services/classes';
+import { listTasks } from '@/services/tasks';
+import type {
+  ArcheryClass,
+  ArcheryTask,
+  ClassMember,
+  ClassRankingsResponse,
+  ResetPasswordResponse,
+} from '@/types';
+
+export function ClassDetailPage() {
+  const { classId: rawId } = useParams();
+  const classId = Number(rawId || 0);
+  const navigate = useNavigate();
+
+  const [cls, setCls] = useState<ArcheryClass | null>(null);
+  const [tasks, setTasks] = useState<ArcheryTask[]>([]);
+  const [members, setMembers] = useState<ClassMember[]>([]);
+  const [rankings, setRankings] = useState<ClassRankingsResponse | null>(null);
+  const [activeTab, setActiveTab] = useState<'tasks' | 'members' | 'rankings'>('tasks');
+  const [loading, setLoading] = useState(true);
+
+  // Batch import dialog
+  const [importOpen, setImportOpen] = useState(false);
+  const [importMode, setImportMode] = useState<'file' | 'text'>('file');
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [pastedText, setPastedText] = useState('');
+  const [importing, setImporting] = useState(false);
+
+  // Reset password result dialog
+  const [resetResult, setResetResult] = useState<ResetPasswordResponse | null>(null);
+  const [resettingId, setResettingId] = useState<number | null>(null);
+
+  const loadAll = useCallback(async () => {
+    if (!classId) return;
+    setLoading(true);
+    try {
+      const [c, t, m, r] = await Promise.all([
+        getClassDetail(classId),
+        listTasks({ class_id: classId }),
+        listClassMembers(classId),
+        getClassRankings(classId),
+      ]);
+      setCls(c);
+      setTasks(t);
+      setMembers(m.results || []);
+      setRankings(r);
+    } finally {
+      setLoading(false);
+    }
+  }, [classId]);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  const handleDownloadTemplate = async () => {
+    try {
+      await downloadRosterTemplate();
+      toast.success('导入模板已开始下载');
+    } catch {
+      // toast handled in apiDownloadFile
+    }
+  };
+
+  const handleImportSubmit = async () => {
+    if (importMode === 'file' && !selectedFile) {
+      toast.error('请先选择 .xlsx 或 .csv 学生名单文件');
+      return;
+    }
+    if (importMode === 'text' && !pastedText.trim()) {
+      toast.error('请粘贴学生名单（每行：学号 姓名）');
+      return;
+    }
+    setImporting(true);
+    try {
+      const summary = await importClassStudents(
+        classId,
+        importMode === 'file' ? { file: selectedFile! } : { text: pastedText }
+      );
+      toast.success(
+        `导入完成：共 ${summary.total} 人（新建 ${summary.created} 人，沿用已有账号 ${summary.existing} 人），初始密码表已下载`
+      );
+      setImportOpen(false);
+      setSelectedFile(null);
+      setPastedText('');
+      setActiveTab('members');
+      await loadAll();
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleResetPassword = async (member: ClassMember) => {
+    const confirmed = window.confirm(
+      `确定为「${member.real_name || member.display_name} (${member.student_no || ''})」重置登录密码吗？旧密码将立即失效。`
+    );
+    if (!confirmed) return;
+    setResettingId(member.student_id);
+    try {
+      const res = await resetStudentPassword(classId, member.student_id);
+      setResetResult(res);
+      await loadAll();
+    } finally {
+      setResettingId(null);
+    }
+  };
+
+  const handleRemoveMember = async (member: ClassMember) => {
+    const confirmed = window.confirm(
+      `确定将「${member.real_name || member.display_name}」移出本班级吗？（其历史成绩记录将予以保留）`
+    );
+    if (!confirmed) return;
+    await removeClassMember(classId, member.student_id);
+    toast.success('已移出班级');
+    await loadAll();
+  };
+
+  const copyPassword = async (pwd: string) => {
+    try {
+      await navigator.clipboard.writeText(pwd);
+      toast.success('新密码已复制');
+    } catch {
+      toast.info(`新密码：${pwd}`);
+    }
+  };
+
+  if (loading || !cls) {
+    return (
+      <MobileFrame>
+        <TopBar title="班级详情" backTo="/classes" />
+        <LoadingState />
+      </MobileFrame>
+    );
+  }
+
+  return (
+    <MobileFrame>
+      <TopBar title={cls.name} backTo="/classes" dark />
+
+      {/* 顶部班级概览 */}
+      <section className="bg-gradient-to-b from-[#16324F] to-[#234B74] px-4 pt-1 pb-5 text-white">
+        <p className="text-xs text-white/75">
+          {cls.semester ? `${cls.semester} · ` : ''}授课教师：{cls.teacher.display_name} ·{' '}
+          {cls.member_count} 名学生
+        </p>
+        {cls.description && (
+          <p className="mt-1.5 text-xs leading-relaxed text-white/85">{cls.description}</p>
+        )}
+
+        {cls.is_owner && (
+          <div className="mt-4 grid grid-cols-2 gap-2.5">
+            <Button variant="gold" size="sm" onClick={() => navigate(`/tasks/create/${cls.id}`)}>
+              <Plus className="h-4 w-4" />
+              发布任务 / 考试
+            </Button>
+            <Button
+              size="sm"
+              className="bg-white/15 text-white hover:bg-white/25"
+              onClick={() => setImportOpen(true)}
+            >
+              <Upload className="h-4 w-4" />
+              批量导入学生
+            </Button>
+          </div>
+        )}
+      </section>
+
+      <main className="flex-1 space-y-4 p-4 pb-10">
+        <SegmentedTabs
+          value={activeTab}
+          onChange={setActiveTab}
+          options={[
+            { value: 'tasks', label: `任务 (${tasks.length})` },
+            { value: 'members', label: `花名册 (${members.length})` },
+            { value: 'rankings', label: '综合榜' },
+          ]}
+        />
+
+        {/* Tab 1: 任务与考试 */}
+        {activeTab === 'tasks' && (
+          <div className="space-y-3">
+            {tasks.length === 0 ? (
+              <Card className="py-10 text-center text-xs text-slate-400">
+                {cls.is_owner ? '尚未发布任务，点击上方「发布任务 / 考试」' : '教师暂未发布任务'}
+              </Card>
+            ) : (
+              tasks.map((task) => (
+                <Card
+                  key={task.id}
+                  onClick={() => navigate(`/tasks/${task.id}`)}
+                  className="cursor-pointer transition-all hover:border-slate-300"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Badge variant={task.is_exam ? 'danger' : 'default'}>
+                        {task.task_type_display}
+                      </Badge>
+                      <span className="truncate text-sm font-bold text-slate-900">
+                        {task.title}
+                      </span>
+                    </div>
+                    <Badge variant={task.status === 'published' ? 'success' : 'muted'}>
+                      {task.status_display}
+                    </Badge>
+                  </div>
+
+                  <div className="mt-2 flex flex-wrap items-center gap-2.5 text-xs text-slate-500">
+                    <span className="tabular-nums">
+                      {task.distance}m · {task.total_ends}组×{task.arrows_per_end}箭
+                    </span>
+                    <span>已完成 {task.completed_student_count} 人</span>
+                    {task.require_proxy_scorer && (
+                      <span className="inline-flex items-center gap-0.5 font-medium text-rose-600">
+                        <ShieldCheck className="h-3 w-3" />
+                        强制代记
+                      </span>
+                    )}
+                  </div>
+
+                  {task.my_best_session && (
+                    <div className="mt-2.5 flex items-center justify-between rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">
+                      <span>
+                        我的最佳：{task.my_best_session.total_score} 环
+                        {task.my_best_session.converted_grade
+                          ? ` · 折算 ${task.my_best_session.converted_grade} 分`
+                          : ''}
+                      </span>
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </div>
+                  )}
+                </Card>
+              ))
+            )}
+          </div>
+        )}
+
+        {/* Tab 2: 班级花名册（教师端严格展示真实姓名与学号 + 重置密码） */}
+        {activeTab === 'members' && (
+          <div className="space-y-3">
+            {cls.is_owner && (
+              <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-4 py-3">
+                <div className="text-xs text-slate-600">
+                  <p className="font-bold text-slate-900">批量导入学生名单</p>
+                  <p className="mt-0.5 text-slate-500">自动生成随机初始密码并导出 Excel</p>
+                </div>
+                <Button size="sm" onClick={() => setImportOpen(true)}>
+                  <FileSpreadsheet className="h-4 w-4" />
+                  导入名单
+                </Button>
+              </div>
+            )}
+
+            {members.length === 0 ? (
+              <Card className="py-10 text-center text-xs text-slate-400">
+                暂无学生，点击「批量导入学生」上传花名册
+              </Card>
+            ) : (
+              <Card className="divide-y divide-slate-100 p-0">
+                {members.map((m) => (
+                  <div
+                    key={m.student_id}
+                    className="flex items-center justify-between gap-2 px-4 py-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-sm font-bold text-slate-900">
+                          {m.real_name || '未填姓名'}
+                        </span>
+                        {cls.is_owner && m.must_change_password && (
+                          <Badge variant="gold" className="text-[10px]">
+                            未改初密
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+                        学号：{m.student_no || '-'} · 已完成 {m.completed_tasks_count} 项任务
+                      </p>
+                    </div>
+
+                    {cls.is_owner && (
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={resettingId === m.student_id}
+                          onClick={() => handleResetPassword(m)}
+                        >
+                          <KeyRound className="h-3.5 w-3.5" />
+                          重置密码
+                        </Button>
+                        <button
+                          type="button"
+                          title="移出班级"
+                          onClick={() => handleRemoveMember(m)}
+                          className="flex h-9 w-9 items-center justify-center rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer"
+                        >
+                          <UserMinus className="h-4 w-4" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </Card>
+            )}
+          </div>
+        )}
+
+        {/* Tab 3: 班级综合排行榜 */}
+        {activeTab === 'rankings' && (
+          <div className="space-y-3">
+            {rankings?.my_rank && (
+              <div className="rounded-2xl bg-[#16324F]/10 px-4 py-3 text-xs font-bold text-[#16324F]">
+                我的综合排名：第 {rankings.my_rank.rank} 名 · 箭均{' '}
+                {rankings.my_rank.avg_arrow_score} 环
+              </div>
+            )}
+
+            {!rankings || rankings.rankings.length === 0 ? (
+              <Card className="py-10 text-center text-xs text-slate-400">暂无已结算成绩</Card>
+            ) : (
+              <Card className="divide-y divide-slate-100 p-0">
+                {rankings.rankings.map((r) => (
+                  <div key={r.student_id} className="flex items-center gap-3 px-4 py-3">
+                    <div
+                      className={cn(
+                        'flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-extrabold tabular-nums',
+                        r.rank === 1
+                          ? 'bg-amber-400 text-slate-900'
+                          : r.rank === 2
+                            ? 'bg-slate-300 text-slate-900'
+                            : r.rank === 3
+                              ? 'bg-orange-300 text-slate-900'
+                              : 'bg-slate-100 text-slate-500'
+                      )}
+                    >
+                      {r.rank}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-sm font-bold text-slate-900">
+                          {r.real_name}
+                        </span>
+                        <span className="text-xs text-slate-400 tabular-nums">{r.student_no}</span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
+                        {r.sessions_count}场 / {r.total_arrows}箭 · 方差 {r.avg_variance}
+                      </p>
+                    </div>
+                    <div className="shrink-0 text-right tabular-nums">
+                      <span className="text-base font-extrabold text-[#16324F]">
+                        {r.avg_arrow_score}
+                      </span>
+                      <span className="ml-0.5 text-[11px] text-slate-400">均环</span>
+                    </div>
+                  </div>
+                ))}
+              </Card>
+            )}
+          </div>
+        )}
+      </main>
+
+      {/* 批量导入学生弹窗 */}
+      <Dialog
+        open={importOpen}
+        onClose={() => !importing && setImportOpen(false)}
+        title="批量导入学生并导出初始密码"
+      >
+        <div className="space-y-4">
+          <WeChatDownloadHint />
+
+          <SegmentedTabs
+            value={importMode}
+            onChange={setImportMode}
+            options={[
+              { value: 'file', label: '上传 .xlsx / .csv' },
+              { value: 'text', label: '粘贴文本批量导入' },
+            ]}
+          />
+
+          {importMode === 'file' ? (
+            <div className="space-y-3">
+              <Button variant="outline" size="sm" className="w-full" onClick={handleDownloadTemplate}>
+                <Download className="h-4 w-4" />
+                下载标准导入模板 (.xlsx)
+              </Button>
+
+              <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center transition-colors hover:border-[#16324F]/50">
+                <Upload className="h-6 w-6 text-slate-400" />
+                <span className="mt-2 text-xs font-semibold text-slate-700">
+                  {selectedFile ? selectedFile.name : '点击选择 .xlsx 或 .csv 名单文件'}
+                </span>
+                <span className="mt-1 text-[11px] text-slate-400">
+                  需包含「学号」「姓名」两列，自动识别表头与 GBK/UTF-8 编码
+                </span>
+                <input
+                  type="file"
+                  accept=".xlsx,.csv"
+                  className="hidden"
+                  onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                />
+              </label>
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-700">
+                每行一条「学号 姓名」（支持直接从 Excel 复制粘贴）
+              </label>
+              <Textarea
+                rows={6}
+                value={pastedText}
+                onChange={(e) => setPastedText(e.target.value)}
+                placeholder={'20260001 张小明\n20260002 李华\n20260003 陈思'}
+                className="font-mono text-xs"
+              />
+            </div>
+          )}
+
+          <p className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-slate-500">
+            新学生将自动生成 8 位随机初始密码（首次登录强制改密）；已有学号不会覆盖原密码。导入成功后将直接下载包含初始密码的 .xlsx 分发表。
+          </p>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <Button variant="secondary" disabled={importing} onClick={() => setImportOpen(false)}>
+              取消
+            </Button>
+            <Button disabled={importing} onClick={handleImportSubmit}>
+              {importing ? '导入生成中...' : '导入并下载密码表'}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+
+      {/* 重置密码一次性展示弹窗 */}
+      <Dialog
+        open={Boolean(resetResult)}
+        onClose={() => setResetResult(null)}
+        title="密码已重置（仅展示一次）"
+      >
+        {resetResult && (
+          <div className="space-y-4 text-center">
+            <p className="text-xs text-slate-600">
+              学生 <strong>{resetResult.real_name}</strong>（学号 {resetResult.student_no}）的新密码如下，请现场告知学生并在首次登录后修改：
+            </p>
+            <div className="rounded-2xl border border-amber-300 bg-amber-50 py-4 font-mono text-2xl font-extrabold tracking-widest text-[#16324F]">
+              {resetResult.new_password}
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <Button variant="secondary" onClick={() => setResetResult(null)}>
+                我已告知
+              </Button>
+              <Button onClick={() => copyPassword(resetResult.new_password)}>
+                <Copy className="h-4 w-4" />
+                复制密码
+              </Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
+    </MobileFrame>
+  );
+}

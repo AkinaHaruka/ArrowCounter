@@ -4,17 +4,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
-from apps.common.utils import generate_invite_code
-
 from .validators import normalize_and_validate_scoring_rule
-
-
-def _unique_invite_code() -> str:
-    for _ in range(20):
-        code = generate_invite_code(6)
-        if not ArcheryClass.objects.filter(invite_code=code).exists():
-            return code
-    return generate_invite_code(8)
 
 
 class ArcheryClass(models.Model):
@@ -26,15 +16,7 @@ class ArcheryClass(models.Model):
     )
     name = models.CharField("班级名称", max_length=100)
     semester = models.CharField("学期", max_length=32, blank=True, db_index=True)
-    invite_code = models.CharField(
-        "班级邀请码",
-        max_length=12,
-        unique=True,
-        db_index=True,
-        blank=True,
-    )
     description = models.TextField("班级说明", blank=True)
-    allow_join = models.BooleanField("允许新学生加入", default=True)
     is_active = models.BooleanField("是否启用", default=True, db_index=True)
     created_at = models.DateTimeField("创建时间", auto_now_add=True)
     updated_at = models.DateTimeField("更新时间", auto_now=True)
@@ -44,21 +26,9 @@ class ArcheryClass(models.Model):
         verbose_name_plural = "射箭班级管理"
         ordering = ["-created_at"]
 
-    def save(self, *args, **kwargs):
-        if not self.invite_code:
-            self.invite_code = _unique_invite_code()
-        else:
-            self.invite_code = self.invite_code.strip().upper()
-        super().save(*args, **kwargs)
-
-    def regenerate_invite_code(self) -> str:
-        self.invite_code = _unique_invite_code()
-        self.save(update_fields=["invite_code", "updated_at"])
-        return self.invite_code
-
     def __str__(self) -> str:
         prefix = f"[{self.semester}] " if self.semester else ""
-        return f"{prefix}{self.name} ({self.invite_code})"
+        return f"{prefix}{self.name}"
 
 
 class ClassMembership(models.Model):
