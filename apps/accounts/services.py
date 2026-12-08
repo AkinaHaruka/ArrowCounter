@@ -50,7 +50,12 @@ def authenticate_account(identifier: str, password: str) -> User:
         raise BusinessError("请输入账号和密码。", code="missing_credentials", status_code=400)
 
     user = User.objects.filter(Q(username=clean_id) | Q(student_no=clean_id)).first()
-    if not user or not user.check_password(password):
+    if user is None:
+        # Run one password hash anyway so a missing account takes as long as a wrong password
+        # (prevents enumerating valid student_no / usernames by response time).
+        User().set_password(password)
+        raise BusinessError("账号或密码错误，请核对后重试。", code="invalid_credentials", status_code=401)
+    if not user.check_password(password):
         raise BusinessError("账号或密码错误，请核对后重试。", code="invalid_credentials", status_code=401)
     if not user.is_active:
         raise BusinessError("该账号已被停用，请联系管理员。", code="account_inactive", status_code=403)

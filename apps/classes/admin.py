@@ -84,8 +84,14 @@ class ClassMembershipAdmin(ModelAdmin):
         return qs.filter(archery_class__teacher=request.user)
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
-        if db_field.name == "archery_class" and not request.user.is_superuser:
-            kwargs["queryset"] = ArcheryClass.objects.filter(teacher=request.user)
+        if not request.user.is_superuser:
+            if db_field.name == "archery_class":
+                kwargs["queryset"] = ArcheryClass.objects.filter(teacher=request.user)
+            elif db_field.name == "student":
+                # Don't list teachers / superusers / staff accounts to teachers.
+                kwargs["queryset"] = db_field.related_model.objects.filter(
+                    role="student", is_staff=False, is_superuser=False
+                )
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
 

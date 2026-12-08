@@ -384,6 +384,16 @@ class ScoringSessionViewSet(
             and session.status in (ScoringSession.Status.WAITING_SCORER, ScoringSession.Status.IN_PROGRESS)
         )
 
+        # Exams: archers may not abandon their own attempt, otherwise "start -> see live score ->
+        # void -> retry" would bypass max_attempts. Unfinished exam sessions are resumed instead
+        # (see create(reuse_active)); anomalies are voided by the class teacher.
+        if session.is_exam and not is_class_teacher:
+            raise BusinessError(
+                "考试场次不可自行放弃，如遇异常请联系授课教师作废。",
+                code="exam_void_forbidden",
+                status_code=403,
+            )
+
         if not (is_class_teacher or is_archer_unfinished):
             raise BusinessError(
                 "仅可放弃本人未完成的场次；已完成成绩仅可由授课教师作废。",

@@ -121,6 +121,14 @@ class ScoringSessionAdmin(ModelAdmin):
         )
         self.message_user(request, f"已作废 {updated} 条计分记录。", level=messages.WARNING)
 
+    def get_readonly_fields(self, request, obj=None):
+        # Teachers must not hand-edit scores, grades, status or archer/scorer identity in Admin:
+        # that would bypass all server-side scoring and anti-cheat checks. They void anomalies
+        # via the action instead. Only superusers keep full edit access.
+        if request.user.is_superuser:
+            return super().get_readonly_fields(request, obj)
+        return [f.name for f in self.model._meta.fields] + ["scorecard_preview"]
+
     def get_queryset(self, request):
         qs = super().get_queryset(request).select_related("archer", "scorer", "task", "archery_class")
         if request.user.is_superuser:

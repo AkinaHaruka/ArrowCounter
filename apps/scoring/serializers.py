@@ -178,7 +178,7 @@ class ScoringSessionDetailSerializer(ScoringSessionListSerializer):
             return True
         if obj.archery_class_id and obj.archery_class.teacher_id == user.id:
             return True
-        if obj.archer_id == user.id and obj.status in (
+        if obj.archer_id == user.id and not obj.is_exam and obj.status in (
             ScoringSession.Status.WAITING_SCORER,
             ScoringSession.Status.IN_PROGRESS,
         ):

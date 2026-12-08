@@ -19,10 +19,19 @@ export async function changePassword(payload: {
   confirm_password: string;
 }): Promise<{ detail: string; must_change_password: boolean; user: UserProfile }> {
   const encrypted_payload = await encryptAuthPayload(payload);
-  return apiRequest('/auth/change-password/', {
+  const res = await apiRequest<{
+    access?: string;
+    refresh?: string;
+    detail: string;
+    must_change_password: boolean;
+    user: UserProfile;
+  }>('/auth/change-password/', {
     method: 'POST',
     body: { encrypted_payload },
   });
+  // Server revokes all old tokens on password change and returns a fresh pair.
+  if (res.access) saveTokens(res.access, res.refresh);
+  return res;
 }
 
 export function fetchCurrentUser(silent = false): Promise<UserProfile> {

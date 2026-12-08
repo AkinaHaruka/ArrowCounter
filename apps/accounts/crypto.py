@@ -94,15 +94,17 @@ def decrypt_auth_payload(encrypted_payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise ValidationError({"encrypted_payload": "解密后的载荷格式无效。"})
 
+    # ts is mandatory: without it a captured ciphertext could be replayed indefinitely.
     ts = data.get("ts")
-    if ts is not None:
-        try:
-            ts_ms = int(ts)
-        except (TypeError, ValueError) as exc:
-            raise ValidationError({"encrypted_payload": "时间戳格式无效。"}) from exc
-        now_ms = int(time.time() * 1000)
-        if abs(now_ms - ts_ms) > _MAX_SKEW_MS:
-            raise ValidationError({"encrypted_payload": "加密请求已过期，请检查系统时间后重试。"})
+    if ts is None or isinstance(ts, bool):
+        raise ValidationError({"encrypted_payload": "加密请求缺少时间戳，请刷新页面重试。"})
+    try:
+        ts_ms = int(ts)
+    except (TypeError, ValueError) as exc:
+        raise ValidationError({"encrypted_payload": "时间戳格式无效。"}) from exc
+    now_ms = int(time.time() * 1000)
+    if abs(now_ms - ts_ms) > _MAX_SKEW_MS:
+        raise ValidationError({"encrypted_payload": "加密请求已过期，请检查系统时间后重试。"})
 
     return data
 

@@ -3,7 +3,14 @@ from drf_spectacular.utils import extend_schema
 from rest_framework import generics, permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework_simplejwt.exceptions import AuthenticationFailed
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
+from rest_framework_simplejwt.settings import api_settings as jwt_settings
+from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.utils import get_md5_hash_password
 from rest_framework_simplejwt.views import TokenRefreshView
+
+from .models import User
 
 from apps.common.permissions import IsPasswordChanged
 
@@ -54,11 +61,26 @@ class LoginView(APIView):
         )
 
 
+class PasswordBoundTokenRefreshSerializer(TokenRefreshSerializer):
+    """Refuse refresh tokens issued before the user's latest password change."""
+
+    def validate(self, attrs):
+        refresh = RefreshToken(attrs["refresh"])
+        user_id = refresh.payload.get(jwt_settings.USER_ID_CLAIM)
+        user = User.objects.filter(pk=user_id).first() if user_id else None
+        if user is None or refresh.payload.get(
+            jwt_settings.REVOKE_TOKEN_CLAIM
+        ) != get_md5_hash_password(user.password):
+            raise AuthenticationFailed("登录凭证已失效（密码已变更），请重新登录。", code="token_revoked")
+        return super().validate(attrs)
+
+
 class StatelessTokenRefreshView(TokenRefreshView):
     """Stateless JWT refresh endpoint."""
 
     permission_classes = [permissions.AllowAny]
     authentication_classes = []
+    serializer_class = PasswordBoundTokenRefreshSerializer
 
 
 class ChangePasswordView(APIView):
@@ -76,8 +98,12 @@ class ChangePasswordView(APIView):
             old_password=serializer.validated_data["old_password"],
             new_password=serializer.validated_data["new_password"],
         )
+        # Old tokens are now revoked (CHECK_REVOKE_TOKEN); hand back a fresh pair so the
+        # current device stays signed in.
+        tokens = issue_tokens_for_user(request.user)
         return Response(
             {
+                **tokens,
                 "detail": "密码修改成功。",
                 "must_change_password": False,
                 "user": UserProfileSerializer(request.user, context={"request": request}).data,
