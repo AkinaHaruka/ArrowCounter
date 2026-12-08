@@ -3,8 +3,8 @@ import { API_BASE_URL } from '@/config';
 import { parseFilenameFromDisposition, triggerBrowserDownload } from '@/lib/archery';
 
 const STORAGE_KEYS = {
-  ACCESS: 'dhuarrow_web_access',
-  REFRESH: 'dhuarrow_web_refresh',
+  ACCESS: 'arrow_web_access',
+  REFRESH: 'arrow_web_refresh',
 };
 
 export function getAccessToken(): string {

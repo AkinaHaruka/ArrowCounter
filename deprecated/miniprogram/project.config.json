@@ -1,10 +1,10 @@
 {
-  "description": "DHUArrow 射箭计分微信小程序项目配置",
+  "description": "Arrow 射箭计分微信小程序项目配置",
   "miniprogramRoot": "miniprogram/",
   "compileType": "miniprogram",
   "libVersion": "3.4.0",
   "appid": "touristappid",
-  "projectname": "DHUArrow",
+  "projectname": "Arrow",
   "packOptions": {
     "ignore": [],
     "include": []

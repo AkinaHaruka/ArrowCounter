@@ -239,7 +239,7 @@ class ProxyInviteToken(models.Model):
 
     @property
     def qr_payload(self) -> str:
-        return f"dhuarrow://proxy?token={self.token}"
+        return f"arrow://proxy?token={self.token}"
 
     def __str__(self) -> str:
         return f"Token({self.token[:8]}...) -> Session #{self.session_id} [{self.get_status_display()}]"

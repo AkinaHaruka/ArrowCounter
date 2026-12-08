@@ -2,10 +2,10 @@ import { API_BASE_URL, DEV_MOCK_WECHAT_LOGIN, REQUEST_TIMEOUT } from '../config'
 import { LoginResponse, UserProfile } from '../types/user';
 
 const STORAGE_KEYS = {
-  ACCESS_TOKEN: 'dhuarrow_access_token',
-  REFRESH_TOKEN: 'dhuarrow_refresh_token',
-  USER_PROFILE: 'dhuarrow_user_profile',
-  DEV_MOCK_ID: 'dhuarrow_dev_mock_id',
+  ACCESS_TOKEN: 'arrow_access_token',
+  REFRESH_TOKEN: 'arrow_refresh_token',
+  USER_PROFILE: 'arrow_user_profile',
+  DEV_MOCK_ID: 'arrow_dev_mock_id',
 };
 
 export function getAccessToken(): string {

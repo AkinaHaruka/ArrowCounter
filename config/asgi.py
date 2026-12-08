@@ -1,4 +1,4 @@
-"""ASGI config for DHUArrow project."""
+"""ASGI config for Arrow project."""
 import os
 from pathlib import Path
 

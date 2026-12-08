@@ -1,56 +1,85 @@
-"""Django Admin configuration for User management & teacher role grants."""
+"""Streamlined Django Admin (Unfold) for User management & teacher role grants."""
 from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.contrib.auth.models import Group
 from django.db.models import Q
+from unfold.admin import ModelAdmin
+from unfold.forms import AdminPasswordChangeForm, UserChangeForm, UserCreationForm
 
 from .models import User
 from .services import ensure_teacher_group, grant_teacher_role, revoke_teacher_role
 
+# Hide raw Django Group table from Admin sidebar (teacher permissions are managed automatically)
+if admin.site.is_registered(Group):
+    admin.site.unregister(Group)
+
 
 @admin.register(User)
-class UserAdmin(BaseUserAdmin):
+class UserAdmin(BaseUserAdmin, ModelAdmin):
+    form = UserChangeForm
+    add_form = UserCreationForm
+    change_password_form = AdminPasswordChangeForm
+
     list_display = (
-        "id",
         "username",
         "real_name",
         "student_no",
         "role",
         "must_change_password",
-        "is_staff",
+        "is_active",
         "created_at",
     )
-    list_filter = ("role", "must_change_password", "is_staff", "is_active", "created_at")
+    list_filter = ("role", "must_change_password", "is_active")
     search_fields = ("username", "real_name", "student_no", "nickname")
     ordering = ("-created_at",)
-    readonly_fields = ("created_at", "updated_at", "last_login", "date_joined")
+    readonly_fields = ("created_at", "updated_at", "last_login")
 
-    fieldsets = BaseUserAdmin.fieldsets + (
+    # Streamlined edit form: no first_name/last_name/email/groups/user_permissions clutter
+    fieldsets = (
         (
-            "射箭系统档案",
+            "账号与身份（选「教师」保存后自动授予后台管理权限）",
             {
                 "fields": (
+                    "username",
+                    "password",
                     "role",
                     "real_name",
                     "student_no",
                     "nickname",
                     "must_change_password",
+                )
+            },
+        ),
+        (
+            "账号状态（高级）",
+            {
+                "classes": ("collapse",),
+                "fields": (
+                    "is_active",
+                    "is_staff",
+                    "is_superuser",
+                    "last_login",
                     "created_at",
                     "updated_at",
-                )
+                ),
             },
         ),
     )
 
-    add_fieldsets = BaseUserAdmin.add_fieldsets + (
+    # Streamlined add form: create a teacher or student in one short screen
+    add_fieldsets = (
         (
-            "射箭系统档案",
+            "新建账号（教师直接把角色选为「教师」即可自动授权）",
             {
+                "classes": ("wide",),
                 "fields": (
-                    "role",
+                    "username",
                     "real_name",
                     "student_no",
-                    "must_change_password",
-                )
+                    "role",
+                    "password1",
+                    "password2",
+                ),
             },
         ),
     )
@@ -59,13 +88,18 @@ class UserAdmin(BaseUserAdmin):
 
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)
-        # Automatically attach teacher Admin group when a superuser creates/marks a teacher
-        if request.user.is_superuser and obj.role == User.Role.TEACHER and not obj.is_superuser:
-            if not obj.is_staff:
-                obj.is_staff = True
-                obj.save(update_fields=["is_staff"])
+        if request.user.is_superuser and not obj.is_superuser:
             group = ensure_teacher_group()
-            obj.groups.add(group)
+            if obj.role == User.Role.TEACHER:
+                if not obj.is_staff:
+                    obj.is_staff = True
+                    obj.save(update_fields=["is_staff"])
+                obj.groups.add(group)
+            else:
+                if obj.is_staff:
+                    obj.is_staff = False
+                    obj.save(update_fields=["is_staff"])
+                obj.groups.remove(group)
 
     @admin.action(description="授予教师权限（同时开通受限后台管理权限）")
     def action_grant_teacher(self, request, queryset):

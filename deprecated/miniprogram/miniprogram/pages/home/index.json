@@ -1,5 +1,5 @@
 {
-  "navigationBarTitleText": "DHUArrow 射箭计分",
+  "navigationBarTitleText": "Arrow 射箭计分",
   "enablePullDownRefresh": true,
   "usingComponents": {
     "t-button": "tdesign-miniprogram/button/button",

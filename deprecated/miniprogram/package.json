@@ -1,7 +1,7 @@
 {
-  "name": "dhuarrow-miniprogram",
+  "name": "arrow-miniprogram",
   "version": "1.0.0",
-  "description": "DHUArrow 射箭计分微信小程序（原生 TypeScript + TDesign）",
+  "description": "Arrow 射箭计分微信小程序（原生 TypeScript + TDesign）",
   "private": true,
   "scripts": {
     "typecheck": "tsc --noEmit"

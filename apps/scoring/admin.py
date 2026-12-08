@@ -1,23 +1,20 @@
-"""Django Admin configuration for ScoringSession & ProxyInviteToken with scorecard preview."""
+"""Streamlined Django Admin (Unfold) for ScoringSession with scorecard preview."""
 from django.contrib import admin, messages
 from django.utils.html import format_html, format_html_join
+from unfold.admin import ModelAdmin
 
-from .models import ProxyInviteToken, ScoringSession
+from .models import ScoringSession
 
 
 @admin.register(ScoringSession)
-class ScoringSessionAdmin(admin.ModelAdmin):
+class ScoringSessionAdmin(ModelAdmin):
     list_display = (
-        "id",
         "archer",
-        "scorer",
         "task",
-        "is_exam",
         "scoring_mode",
         "status",
         "total_score",
         "avg_score",
-        "score_variance",
         "converted_grade",
         "completed_at",
     )
@@ -26,7 +23,6 @@ class ScoringSessionAdmin(admin.ModelAdmin):
         "is_exam",
         "scoring_mode",
         "archery_class",
-        "task",
         "distance",
     )
     search_fields = (
@@ -34,7 +30,6 @@ class ScoringSessionAdmin(admin.ModelAdmin):
         "archer__student_no",
         "archer__username",
         "scorer__real_name",
-        "scorer__student_no",
         "task__title",
     )
     readonly_fields = (
@@ -49,22 +44,18 @@ class ScoringSessionAdmin(admin.ModelAdmin):
 
     fieldsets = (
         (
-            "场次基本信息",
+            "场次概览",
             {
                 "fields": (
-                    "archer",
-                    "scorer",
-                    "archery_class",
-                    "task",
-                    "is_exam",
-                    "scoring_mode",
-                    "status",
+                    ("archer", "scorer"),
+                    ("archery_class", "task"),
+                    ("is_exam", "scoring_mode", "status"),
                     ("distance", "total_ends", "arrows_per_end", "allow_x_ring"),
                 )
             },
         ),
         (
-            "统计与成绩结算",
+            "成绩与记分卡",
             {
                 "fields": (
                     ("total_arrows", "total_score", "avg_score"),
@@ -72,21 +63,22 @@ class ScoringSessionAdmin(admin.ModelAdmin):
                     ("ten_plus_x_count", "x_count", "miss_count"),
                     ("converted_grade", "grade_label"),
                     "scorecard_preview",
-                    "ends_data",
                 )
             },
         ),
         (
-            "审计与异常处理",
+            "异常作废与原始 JSON（高级）",
             {
+                "classes": ("collapse",),
                 "fields": (
-                    "scorer_bound_at",
-                    "completed_at",
                     "void_reason",
                     "voided_by",
+                    "ends_data",
+                    "scorer_bound_at",
+                    "completed_at",
                     "created_at",
                     "updated_at",
-                )
+                ),
             },
         ),
     )
@@ -105,17 +97,18 @@ class ScoringSessionAdmin(admin.ModelAdmin):
             rows.append((end_no, arrows_text, end_total))
         table_rows = format_html_join(
             "",
-            "<tr><td style='padding:4px 8px;border:1px solid #ddd;'>第 {} 组</td>"
-            "<td style='padding:4px 8px;border:1px solid #ddd;font-family:monospace;'>{}</td>"
-            "<td style='padding:4px 8px;border:1px solid #ddd;font-weight:bold;'>{}</td></tr>",
+            "<tr><td style='padding:6px 10px;border:1px solid #e2e8f0;'>第 {} 组</td>"
+            "<td style='padding:6px 10px;border:1px solid #e2e8f0;font-family:monospace;'>{}</td>"
+            "<td style='padding:6px 10px;border:1px solid #e2e8f0;font-weight:bold;'>{}</td></tr>",
             rows,
         )
         return format_html(
-            "<table style='border-collapse:collapse;'>"
-            "<thead><tr><th style='padding:4px 8px;border:1px solid #ddd;'>组次</th>"
-            "<th style='padding:4px 8px;border:1px solid #ddd;'>各箭环数</th>"
-            "<th style='padding:4px 8px;border:1px solid #ddd;'>组小计</th></tr></thead>"
-            "<tbody>{}</tbody></table>",
+            "<table style='border-collapse:collapse;border-radius:8px;overflow:hidden;'>"
+            "<thead><tr style='background:#f8fafc;'>"
+            "<th style='padding:6px 10px;border:1px solid #e2e8f0;'>组次</th>"
+            "<th style='padding:6px 10px;border:1px solid #e2e8f0;'>各箭环数</th>"
+            "<th style='padding:6px 10px;border:1px solid #e2e8f0;'>组小计</th>"
+            "</tr></thead><tbody>{}</tbody></table>",
             table_rows,
         )
 
@@ -143,30 +136,3 @@ class ScoringSessionAdmin(admin.ModelAdmin):
             elif db_field.name == "task":
                 kwargs["queryset"] = ArcheryTask.objects.filter(archery_class__teacher=request.user)
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
-
-
-@admin.register(ProxyInviteToken)
-class ProxyInviteTokenAdmin(admin.ModelAdmin):
-    list_display = (
-        "id",
-        "token_short",
-        "session",
-        "created_by",
-        "used_by",
-        "status",
-        "expires_at",
-        "used_at",
-    )
-    list_filter = ("status", "created_at")
-    search_fields = ("token", "created_by__real_name", "used_by__real_name")
-    readonly_fields = ("token", "session", "created_by", "used_by", "expires_at", "used_at", "created_at")
-
-    @admin.display(description="凭证")
-    def token_short(self, obj: ProxyInviteToken) -> str:
-        return f"{obj.token[:10]}..."
-
-    def get_queryset(self, request):
-        qs = super().get_queryset(request).select_related("session", "created_by", "used_by")
-        if request.user.is_superuser:
-            return qs
-        return qs.filter(session__archery_class__teacher=request.user)

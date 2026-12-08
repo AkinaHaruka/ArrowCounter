@@ -1,4 +1,4 @@
-"""Base Django settings for DHUArrow backend."""
+"""Base Django settings for Arrow backend."""
 from datetime import timedelta
 import os
 from pathlib import Path
@@ -10,7 +10,7 @@ IS_VERCEL = bool(os.getenv("VERCEL"))
 
 SECRET_KEY = os.getenv(
     "DJANGO_SECRET_KEY",
-    "django-insecure-change-me-in-production-dhuarrow",
+    "django-insecure-change-me-in-production-arrow",
 )
 
 DEBUG = os.getenv("DJANGO_DEBUG", "False").lower() in ("1", "true", "yes")
@@ -28,6 +28,7 @@ if IS_VERCEL:
         ALLOWED_HOSTS.append(vercel_url)
 
 INSTALLED_APPS = [
+    "unfold",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -163,9 +164,9 @@ else:
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
-            "NAME": os.getenv("PGDATABASE") or os.getenv("DB_NAME", "dhuarrow"),
-            "USER": os.getenv("PGUSER") or os.getenv("DB_USER", "dhuarrow"),
-            "PASSWORD": os.getenv("PGPASSWORD") or os.getenv("DB_PASSWORD", "dhuarrow_dev_pwd"),
+            "NAME": os.getenv("PGDATABASE") or os.getenv("DB_NAME", "arrow"),
+            "USER": os.getenv("PGUSER") or os.getenv("DB_USER", "arrow"),
+            "PASSWORD": os.getenv("PGPASSWORD") or os.getenv("DB_PASSWORD", "arrow_dev_pwd"),
             "HOST": db_host,
             "PORT": os.getenv("PGPORT") or os.getenv("DB_PORT", "5432"),
             "CONN_MAX_AGE": int(os.getenv("DB_CONN_MAX_AGE", default_conn_max_age)),
@@ -233,7 +234,7 @@ SIMPLE_JWT = {
 }
 
 SPECTACULAR_SETTINGS = {
-    "TITLE": "DHUArrow 射箭计分系统 API",
+    "TITLE": "Arrow 射箭计分系统 API",
     "DESCRIPTION": "前后端分离射箭环数记录、扫码代记、班级花名册批量导入、任务与考试管理系统 RESTful API",
     "VERSION": "2.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
@@ -272,3 +273,71 @@ CSRF_TRUSTED_ORIGINS = [
 ]
 if IS_VERCEL and "https://*.vercel.app" not in CSRF_TRUSTED_ORIGINS:
     CSRF_TRUSTED_ORIGINS.append("https://*.vercel.app")
+
+# Django Unfold modern admin theme
+UNFOLD = {
+    "SITE_TITLE": "Arrow 射箭计分后台",
+    "SITE_HEADER": "Arrow 射箭计分",
+    "SITE_SUBHEADER": "高校射箭课程与成绩管理",
+    "SHOW_HISTORY": False,
+    "SHOW_VIEW_ON_SITE": False,
+    "COLORS": {
+        "primary": {
+            "50": "238 244 250",
+            "100": "217 230 242",
+            "200": "179 205 229",
+            "300": "134 174 211",
+            "400": "87 137 186",
+            "500": "52 103 156",
+            "600": "35 75 116",
+            "700": "28 62 97",
+            "800": "22 50 79",
+            "900": "17 39 62",
+            "950": "11 25 41",
+        },
+    },
+    "SIDEBAR": {
+        "show_search": False,
+        "show_all_applications": False,
+        "navigation": [
+            {
+                "title": "教务与账号",
+                "separator": False,
+                "items": [
+                    {
+                        "title": "用户管理",
+                        "icon": "person",
+                        "link": "/admin/accounts/user/",
+                        "permission": lambda request: request.user.is_superuser,
+                    },
+                    {
+                        "title": "班级管理",
+                        "icon": "school",
+                        "link": "/admin/classes/archeryclass/",
+                    },
+                    {
+                        "title": "班级花名册",
+                        "icon": "groups",
+                        "link": "/admin/classes/classmembership/",
+                    },
+                ],
+            },
+            {
+                "title": "教学与成绩",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "任务与考试",
+                        "icon": "assignment",
+                        "link": "/admin/classes/archerytask/",
+                    },
+                    {
+                        "title": "计分记录",
+                        "icon": "track_changes",
+                        "link": "/admin/scoring/scoringsession/",
+                    },
+                ],
+            },
+        ],
+    },
+}

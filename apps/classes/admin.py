@@ -1,10 +1,11 @@
-"""Django Admin configuration for ArcheryClass, ClassMembership, and ArcheryTask."""
+"""Streamlined Django Admin (Unfold) for ArcheryClass, ClassMembership, and ArcheryTask."""
 from django.contrib import admin
+from unfold.admin import ModelAdmin, TabularInline
 
 from .models import ArcheryClass, ArcheryTask, ClassMembership
 
 
-class ClassMembershipInline(admin.TabularInline):
+class ClassMembershipInline(TabularInline):
     model = ClassMembership
     extra = 0
     autocomplete_fields = ("student",)
@@ -13,9 +14,8 @@ class ClassMembershipInline(admin.TabularInline):
 
 
 @admin.register(ArcheryClass)
-class ArcheryClassAdmin(admin.ModelAdmin):
+class ArcheryClassAdmin(ModelAdmin):
     list_display = (
-        "id",
         "name",
         "semester",
         "teacher",
@@ -23,10 +23,26 @@ class ArcheryClassAdmin(admin.ModelAdmin):
         "is_active",
         "created_at",
     )
-    list_filter = ("is_active", "semester", "teacher")
+    list_filter = ("is_active", "semester")
     search_fields = ("name", "semester", "teacher__real_name", "teacher__username")
     readonly_fields = ("created_at", "updated_at")
     inlines = [ClassMembershipInline]
+
+    fieldsets = (
+        (
+            "班级信息",
+            {
+                "fields": ("name", "semester", "teacher", "description", "is_active"),
+            },
+        ),
+        (
+            "时间信息",
+            {
+                "classes": ("collapse",),
+                "fields": ("created_at", "updated_at"),
+            },
+        ),
+    )
 
     @admin.display(description="在班人数")
     def active_members_count(self, obj: ArcheryClass) -> int:
@@ -50,8 +66,8 @@ class ArcheryClassAdmin(admin.ModelAdmin):
 
 
 @admin.register(ClassMembership)
-class ClassMembershipAdmin(admin.ModelAdmin):
-    list_display = ("id", "archery_class", "student", "status", "joined_at")
+class ClassMembershipAdmin(ModelAdmin):
+    list_display = ("archery_class", "student", "status", "joined_at")
     list_filter = ("status", "archery_class")
     search_fields = (
         "archery_class__name",
@@ -74,23 +90,52 @@ class ClassMembershipAdmin(admin.ModelAdmin):
 
 
 @admin.register(ArcheryTask)
-class ArcheryTaskAdmin(admin.ModelAdmin):
+class ArcheryTaskAdmin(ModelAdmin):
     list_display = (
-        "id",
         "title",
         "archery_class",
         "task_type",
         "distance",
         "total_ends",
         "arrows_per_end",
-        "require_proxy_scorer",
-        "max_attempts",
         "status",
         "created_at",
     )
-    list_filter = ("task_type", "status", "require_proxy_scorer", "archery_class")
+    list_filter = ("task_type", "status", "archery_class")
     search_fields = ("title", "archery_class__name", "created_by__real_name")
     readonly_fields = ("created_at", "updated_at")
+
+    fieldsets = (
+        (
+            "基本配置",
+            {
+                "fields": (
+                    "archery_class",
+                    "title",
+                    "task_type",
+                    "status",
+                    "description",
+                )
+            },
+        ),
+        (
+            "靶距与防作弊规格",
+            {
+                "fields": (
+                    ("distance", "total_ends", "arrows_per_end"),
+                    ("allow_x_ring", "require_proxy_scorer", "max_attempts"),
+                    ("start_time", "end_time"),
+                )
+            },
+        ),
+        (
+            "换算规则与记录（高级）",
+            {
+                "classes": ("collapse",),
+                "fields": ("scoring_rule", "created_by", "created_at", "updated_at"),
+            },
+        ),
+    )
 
     def get_queryset(self, request):
         qs = super().get_queryset(request).select_related("archery_class", "created_by")

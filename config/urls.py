@@ -1,4 +1,4 @@
-"""Root URL configuration for DHUArrow."""
+"""Root URL configuration for Arrow."""
 from django.contrib import admin
 from django.db import connection
 from django.http import JsonResponse
@@ -7,13 +7,13 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 from apps.common.views import SystemInitView
 
-admin.site.site_header = "DHUArrow 射箭计分管理后台"
-admin.site.site_title = "DHUArrow 后台"
+admin.site.site_header = "Arrow 射箭计分管理后台"
+admin.site.site_title = "Arrow 后台"
 admin.site.index_title = "射箭课程与成绩管理"
 
 
 def health_check(request):
-    payload = {"status": "ok", "service": "dhuarrow-backend"}
+    payload = {"status": "ok", "service": "arrow-backend"}
     if request.GET.get("db") in ("1", "true", "yes"):
         try:
             with connection.cursor() as cursor:

@@ -448,7 +448,7 @@ class ArcherySystemAPITestCase(TestCase):
         self.assertEqual(exam_a_resp.status_code, 201, exam_a_resp.data)
         session_a_id = exam_a_resp.data["id"]
         token_str = exam_a_resp.data["proxy_qr"]["token"]
-        web_hash_url = f"https://dhuarrow.pages.dev/#/proxy?token={token_str}"
+        web_hash_url = f"https://arrow.pages.dev/#/proxy?token={token_str}"
 
         # Self-scan blocked even with full HashRouter URL
         self.assertEqual(
@@ -467,7 +467,7 @@ class ArcherySystemAPITestCase(TestCase):
 
         # Refresh QR and bind via full Web HashRouter URL
         refresh_qr = stu_a_client.post(f"/api/v1/sessions/{session_a_id}/proxy-qr/")
-        new_web_url = f"https://dhuarrow.pages.dev/#/proxy?token={refresh_qr.data['token']}"
+        new_web_url = f"https://arrow.pages.dev/#/proxy?token={refresh_qr.data['token']}"
 
         bind_resp = stu_b_client.post("/api/v1/sessions/bind-scorer/", {"token": new_web_url}, format="json")
         self.assertEqual(bind_resp.status_code, 200, bind_resp.data)

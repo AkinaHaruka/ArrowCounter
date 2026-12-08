@@ -1,6 +1,6 @@
 import { apiRequest } from '@/lib/api';
 
-const HKDF_INFO = new TextEncoder().encode('dhuarrow-auth-aes256gcm-v1');
+const HKDF_INFO = new TextEncoder().encode('arrow-auth-aes256gcm-v1');
 
 interface PublicKeyResponse {
   algorithm: string;

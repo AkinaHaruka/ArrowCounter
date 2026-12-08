@@ -1,4 +1,4 @@
-# DHUArrow 射箭计分系统（Mobile-First H5 SPA + Django）
+# Arrow 射箭计分系统（Mobile-First H5 SPA + Django）
 
 面向高校射箭课程与日常射箭训练的移动端 Web 应用，采用 **React + Vite + TypeScript + Tailwind CSS + shadcn/ui（纯静态部署于 Cloudflare Pages）** 与 **Django 5 + DRF + SimpleJWT + PostgreSQL** 前后端分离架构。
 

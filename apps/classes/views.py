@@ -31,7 +31,7 @@ from .services.roster_import import (
     parse_roster_input,
 )
 
-EXPORT_SIGNER_SALT = "dhuarrow.task.excel.export"
+EXPORT_SIGNER_SALT = "arrow.task.excel.export"
 
 
 def _user_can_access_class(user, archery_class: ArcheryClass) -> bool:

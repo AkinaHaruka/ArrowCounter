@@ -1,4 +1,4 @@
-"""WSGI config for DHUArrow project."""
+"""WSGI config for Arrow project."""
 import os
 from pathlib import Path
 import sys

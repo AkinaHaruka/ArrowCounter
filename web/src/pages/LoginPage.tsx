@@ -51,10 +51,10 @@ export function LoginPage() {
       <div className="px-6 pt-14 pb-8 text-center text-white">
         <img
           src="/icon.png"
-          alt="DHUArrow"
+          alt="Arrow"
           className="mx-auto h-20 w-20 rounded-3xl shadow-lg ring-4 ring-white/15"
         />
-        <h1 className="mt-4 text-2xl font-extrabold tracking-tight">DHUArrow 射箭计分</h1>
+        <h1 className="mt-4 text-2xl font-extrabold tracking-tight">Arrow 射箭计分</h1>
         <p className="mt-1.5 text-xs text-white/75">
           高校射箭课堂 · 扫码代记 · 成绩统计系统
         </p>

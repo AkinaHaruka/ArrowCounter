@@ -21,8 +21,8 @@ from rest_framework.exceptions import ValidationError
 
 # NIST P-256 curve order n
 _P256_ORDER = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
-_KEY_DERIVATION_CONTEXT = b"dhuarrow-auth-ecdh-p256-v1"
-_HKDF_INFO = b"dhuarrow-auth-aes256gcm-v1"
+_KEY_DERIVATION_CONTEXT = b"arrow-auth-ecdh-p256-v1"
+_HKDF_INFO = b"arrow-auth-aes256gcm-v1"
 _MAX_SKEW_MS = 5 * 60 * 1000  # 5 minutes anti-replay window
 
 
