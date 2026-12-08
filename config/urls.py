@@ -7,6 +7,8 @@ from django.http import JsonResponse
 from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
+from apps.common.views import SystemInitView
+
 admin.site.site_header = "DHUArrow 射箭计分管理后台"
 admin.site.site_title = "DHUArrow 后台"
 admin.site.index_title = "射箭课程与成绩管理"
@@ -32,6 +34,7 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/schema/", SpectacularAPIView.as_view(), name="api-schema"),
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="api-schema"), name="api-docs"),
+    path("api/v1/system/init/", SystemInitView.as_view(), name="system-init"),
     path("api/v1/", include("apps.accounts.urls")),
     path("api/v1/", include("apps.classes.urls")),
     path("api/v1/", include("apps.scoring.urls")),

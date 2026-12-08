@@ -104,15 +104,15 @@ else:
         or ""
     ).strip()
 
-if DB_ENGINE == "sqlite":
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.sqlite3",
-            "NAME": BASE_DIR / "db.sqlite3",
-        }
-    }
-elif DATABASE_URL:
-    parsed_db = urlparse(DATABASE_URL)
+UNPOOLED_DATABASE_URL = (
+    os.getenv("DATABASE_URL_UNPOOLED")
+    or os.getenv("POSTGRES_URL_NON_POOLING")
+    or ""
+).strip()
+
+
+def _build_pg_config_from_url(url: str) -> dict:
+    parsed_db = urlparse(url)
     db_host = parsed_db.hostname or "127.0.0.1"
     is_neon = db_host.endswith(".neon.tech")
     is_pooled = "-pooler." in db_host
@@ -124,20 +124,33 @@ elif DATABASE_URL:
             int(os.getenv("DB_CONNECT_TIMEOUT", "10")),
         )
     default_conn_max_age = "0" if (IS_VERCEL or is_pooled) else "60"
+    return {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": unquote(parsed_db.path.lstrip("/")),
+        "USER": unquote(parsed_db.username or ""),
+        "PASSWORD": unquote(parsed_db.password or ""),
+        "HOST": db_host,
+        "PORT": str(parsed_db.port or 5432),
+        "CONN_MAX_AGE": int(os.getenv("DB_CONN_MAX_AGE", default_conn_max_age)),
+        "CONN_HEALTH_CHECKS": True,
+        "DISABLE_SERVER_SIDE_CURSORS": is_pooled or IS_VERCEL,
+        "OPTIONS": db_options,
+    }
+
+
+if DB_ENGINE == "sqlite":
     DATABASES = {
         "default": {
-            "ENGINE": "django.db.backends.postgresql",
-            "NAME": unquote(parsed_db.path.lstrip("/")),
-            "USER": unquote(parsed_db.username or ""),
-            "PASSWORD": unquote(parsed_db.password or ""),
-            "HOST": db_host,
-            "PORT": str(parsed_db.port or 5432),
-            "CONN_MAX_AGE": int(os.getenv("DB_CONN_MAX_AGE", default_conn_max_age)),
-            "CONN_HEALTH_CHECKS": True,
-            "DISABLE_SERVER_SIDE_CURSORS": is_pooled or IS_VERCEL,
-            "OPTIONS": db_options,
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / "db.sqlite3",
         }
     }
+elif DATABASE_URL:
+    DATABASES = {
+        "default": _build_pg_config_from_url(DATABASE_URL),
+    }
+    if UNPOOLED_DATABASE_URL and UNPOOLED_DATABASE_URL != DATABASE_URL:
+        DATABASES["unpooled"] = _build_pg_config_from_url(UNPOOLED_DATABASE_URL)
 else:
     db_host = os.getenv("PGHOST") or os.getenv("DB_HOST", "127.0.0.1")
     is_neon = db_host.endswith(".neon.tech")
@@ -234,6 +247,13 @@ SPECTACULAR_SETTINGS = {
 # Business settings
 PROXY_QR_EXPIRE_SECONDS = int(os.getenv("PROXY_QR_EXPIRE_SECONDS", "300"))
 EXPORT_LINK_EXPIRE_SECONDS = int(os.getenv("EXPORT_LINK_EXPIRE_SECONDS", "180"))
+
+# One-click remote initialization endpoint (POST /api/v1/system/init/)
+# Disabled by default unless INIT_SECRET_TOKEN is explicitly configured.
+INIT_SECRET_TOKEN = os.getenv("INIT_SECRET_TOKEN", "").strip()
+INIT_ADMIN_USERNAME = os.getenv("INIT_ADMIN_USERNAME", "").strip()
+INIT_ADMIN_PASSWORD = os.getenv("INIT_ADMIN_PASSWORD", "").strip()
+INIT_ADMIN_EMAIL = os.getenv("INIT_ADMIN_EMAIL", "").strip()
 
 # CORS (Cloudflare Pages / Mobile H5 SPA cross-origin support)
 CORS_ALLOWED_ORIGINS = [

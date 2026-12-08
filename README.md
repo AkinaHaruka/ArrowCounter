@@ -61,15 +61,19 @@ python manage.py runserver 0.0.0.0:8000
 | `DJANGO_SECRET_KEY` | 生产环境强随机密钥（不可使用默认值） |
 | `DATABASE_URL` / `DATABASE_URL_UNPOOLED` | Neon 集成自动注入（也兼容 `POSTGRES_URL` / `PGHOST` 等变量） |
 | `CORS_ALLOWED_ORIGINS` | 前端域名，如 `https://your-app.pages.dev`（逗号分隔） |
+| `INIT_SECRET_TOKEN` | 可选，一键初始化接口密钥（配置后可调用 `/api/v1/system/init/`，初始化完成后建议删除） |
 | `DJANGO_ALLOWED_HOSTS` | 可选，自定义域名（`.vercel.app` 已自动放行） |
 
-3. **初始化 Neon 表结构与管理员**（在本地拉取或临时设置 Neon 的 `DATABASE_URL_UNPOOLED` 后执行一次）：
+3. **一键初始化 Neon 表结构与超级管理员**（无需本地连库，直接调用接口）：
 
 ```powershell
-$env:DATABASE_URL_UNPOOLED='postgresql://user:pass@ep-xxx.region.aws.neon.tech/neondb?sslmode=require'
-python manage.py migrate
-python manage.py createsuperuser
+curl.exe -X POST "https://<你的域名>.vercel.app/api/v1/system/init/" `
+  -H "Content-Type: application/json" `
+  -H "X-Init-Token: <你的 INIT_SECRET_TOKEN>" `
+  -d '{"admin_username":"admin","admin_password":"YourStrongPassword@2026","admin_real_name":"系统管理员"}'
 ```
+
+> 接口会自动优先使用 Neon 的 `DATABASE_URL_UNPOOLED` 执行全部迁移、创建教师权限组并幂等创建超级管理员（已存在则不覆盖密码）。初始化完成后，在 Vercel 环境变量中删除 `INIT_SECRET_TOKEN` 即可自动关闭该接口（返回 404）。
 
 4. 部署后访问 `https://<你的域名>.vercel.app/health/?db=1`，返回 `{"status": "ok", "database": "ok"}` 即表示 Vercel 与 Neon 数据库联通。
 
