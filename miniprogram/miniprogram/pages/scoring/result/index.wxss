@@ -1,0 +1,10 @@
+.meta-card {
+  margin-top: 24rpx;
+}
+
+.result-actions {
+  margin-top: 32rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 18rpx;
+}

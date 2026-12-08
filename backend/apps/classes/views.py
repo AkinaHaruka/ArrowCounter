@@ -1,0 +1,326 @@
+"""Views for class management, memberships, unified tasks, rankings, and export."""
+from django.conf import settings
+from django.core.signing import BadSignature, SignatureExpired, TimestampSigner
+from django.db.models import Count, Q
+from django.shortcuts import get_object_or_404
+from django.urls import reverse
+from rest_framework import permissions, status, viewsets
+from rest_framework.decorators import action
+from rest_framework.response import Response
+
+from apps.accounts.serializers import UserProfileSerializer
+from apps.common.exceptions import BusinessError
+from apps.common.permissions import IsClassTeacher, IsTeacher
+
+from .models import ArcheryClass, ArcheryTask, ClassMembership
+from .serializers import (
+    ArcheryClassCreateUpdateSerializer,
+    ArcheryClassSerializer,
+    ArcheryTaskCreateUpdateSerializer,
+    ArcheryTaskDetailSerializer,
+    ArcheryTaskListSerializer,
+    ClassMemberSerializer,
+    JoinClassSerializer,
+)
+
+EXPORT_SIGNER_SALT = "dhuarrow.task.excel.export"
+
+
+def _user_can_access_class(user, archery_class: ArcheryClass) -> bool:
+    if user.is_superuser or archery_class.teacher_id == user.id:
+        return True
+    return ClassMembership.objects.filter(
+        archery_class=archery_class,
+        student=user,
+        status=ClassMembership.Status.ACTIVE,
+    ).exists()
+
+
+class ArcheryClassViewSet(viewsets.ModelViewSet):
+    """CRUD and membership operations for ArcheryClass."""
+
+    http_method_names = ["get", "post", "put", "patch", "delete", "head", "options"]
+
+    def get_permissions(self):
+        if self.action in ("create",):
+            return [permissions.IsAuthenticated(), IsTeacher()]
+        if self.action in ("partial_update", "update", "destroy", "refresh_code", "remove_member"):
+            return [permissions.IsAuthenticated(), IsClassTeacher()]
+        return [permissions.IsAuthenticated()]
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return ArcheryClass.objects.none()
+        user = self.request.user
+        base_qs = ArcheryClass.objects.select_related("teacher").annotate(
+            active_member_count=Count(
+                "memberships",
+                filter=Q(memberships__status=ClassMembership.Status.ACTIVE),
+                distinct=True,
+            ),
+            published_task_count=Count(
+                "tasks",
+                filter=~Q(tasks__status=ArcheryTask.Status.DRAFT),
+                distinct=True,
+            ),
+        )
+        if not user.is_superuser:
+            base_qs = base_qs.filter(
+                Q(teacher=user)
+                | Q(memberships__student=user, memberships__status=ClassMembership.Status.ACTIVE)
+            ).distinct()
+
+        is_active_param = self.request.query_params.get("is_active")
+        if is_active_param is not None:
+            base_qs = base_qs.filter(is_active=is_active_param.lower() in ("1", "true", "yes"))
+        return base_qs
+
+    def get_serializer_class(self):
+        if self.action in ("create", "partial_update", "update"):
+            return ArcheryClassCreateUpdateSerializer
+        return ArcheryClassSerializer
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        instance = serializer.save(teacher=request.user)
+        output = ArcheryClassSerializer(instance, context={"request": request})
+        return Response(output.data, status=status.HTTP_201_CREATED)
+
+    def update(self, request, *args, **kwargs):
+        # WeChat Mini Program wx.request does not support PATCH on iOS; treat PUT as partial update
+        return self.partial_update(request, *args, **kwargs)
+
+    def partial_update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        output = ArcheryClassSerializer(instance, context={"request": request})
+        return Response(output.data)
+
+    def destroy(self, request, *args, **kwargs):
+        # Soft-archive instead of destructive delete to preserve exam history
+        instance = self.get_object()
+        instance.is_active = False
+        instance.allow_join = False
+        instance.save(update_fields=["is_active", "allow_join", "updated_at"])
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=True, methods=["post"], url_path="refresh-code")
+    def refresh_code(self, request, pk=None):
+        archery_class = self.get_object()
+        new_code = archery_class.regenerate_invite_code()
+        return Response({"id": archery_class.id, "invite_code": new_code})
+
+    @action(detail=False, methods=["post"], url_path="join")
+    def join(self, request):
+        serializer = JoinClassSerializer(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        membership = serializer.save()
+        return Response(
+            {
+                "class_id": membership.archery_class_id,
+                "class_name": membership.archery_class.name,
+                "membership_status": membership.status,
+                "user": UserProfileSerializer(request.user, context={"request": request}).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    @action(detail=True, methods=["get"], url_path="members")
+    def members(self, request, pk=None):
+        archery_class = self.get_object()
+        if not _user_can_access_class(request.user, archery_class):
+            raise BusinessError("无权查看该班级成员。", code="forbidden", status_code=403)
+
+        qs = (
+            ClassMembership.objects.filter(
+                archery_class=archery_class,
+                status=ClassMembership.Status.ACTIVE,
+            )
+            .select_related("student")
+            .order_by("student__student_no", "joined_at")
+        )
+        search = request.query_params.get("search", "").strip()
+        if search:
+            qs = qs.filter(
+                Q(student__real_name__icontains=search)
+                | Q(student__student_no__icontains=search)
+                | Q(student__nickname__icontains=search)
+            )
+        serializer = ClassMemberSerializer(qs, many=True)
+        return Response({"count": qs.count(), "results": serializer.data})
+
+    @action(
+        detail=True,
+        methods=["delete"],
+        url_path=r"members/(?P<student_id>\d+)",
+    )
+    def remove_member(self, request, pk=None, student_id=None):
+        archery_class = self.get_object()
+        membership = get_object_or_404(
+            ClassMembership,
+            archery_class=archery_class,
+            student_id=student_id,
+            status=ClassMembership.Status.ACTIVE,
+        )
+        membership.status = ClassMembership.Status.REMOVED
+        membership.save(update_fields=["status", "updated_at"])
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=True, methods=["get"], url_path="rankings")
+    def rankings(self, request, pk=None):
+        archery_class = self.get_object()
+        if not _user_can_access_class(request.user, archery_class):
+            raise BusinessError("无权查看该班级排行榜。", code="forbidden", status_code=403)
+        from apps.scoring.services.rankings import build_class_rankings
+
+        distance = request.query_params.get("distance")
+        task_type = request.query_params.get("task_type")
+        data = build_class_rankings(
+            archery_class=archery_class,
+            current_user=request.user,
+            distance=int(distance) if distance and distance.isdigit() else None,
+            task_type=task_type or None,
+        )
+        return Response(data)
+
+
+class ArcheryTaskViewSet(viewsets.ModelViewSet):
+    """Unified ViewSet for classroom practice tasks and exams."""
+
+    http_method_names = ["get", "post", "put", "patch", "delete", "head", "options"]
+
+    def get_permissions(self):
+        if self.action == "export" and self.request.query_params.get("download_token"):
+            # Signed stateless download token validated inside export()
+            return [permissions.AllowAny()]
+        if self.action == "create":
+            return [permissions.IsAuthenticated(), IsTeacher()]
+        if self.action in ("partial_update", "update", "destroy", "export", "export_link"):
+            return [permissions.IsAuthenticated(), IsClassTeacher()]
+        return [permissions.IsAuthenticated()]
+
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return ArcheryTask.objects.none()
+        user = self.request.user
+        base_qs = ArcheryTask.objects.select_related("archery_class", "archery_class__teacher", "created_by")
+
+        # Allow signed export endpoint to fetch task by pk before validating token signature
+        if self.action == "export" and self.request.query_params.get("download_token"):
+            return base_qs
+
+        if not user.is_superuser:
+            base_qs = base_qs.filter(
+                Q(archery_class__teacher=user)
+                | (
+                    Q(
+                        archery_class__memberships__student=user,
+                        archery_class__memberships__status=ClassMembership.Status.ACTIVE,
+                    )
+                    & ~Q(status=ArcheryTask.Status.DRAFT)
+                )
+            ).distinct()
+
+        class_id = self.request.query_params.get("class_id")
+        if class_id and class_id.isdigit():
+            base_qs = base_qs.filter(archery_class_id=int(class_id))
+
+        task_type = self.request.query_params.get("task_type")
+        if task_type in (ArcheryTask.TaskType.PRACTICE, ArcheryTask.TaskType.EXAM):
+            base_qs = base_qs.filter(task_type=task_type)
+
+        task_status = self.request.query_params.get("status")
+        if task_status in (
+            ArcheryTask.Status.DRAFT,
+            ArcheryTask.Status.PUBLISHED,
+            ArcheryTask.Status.CLOSED,
+        ):
+            base_qs = base_qs.filter(status=task_status)
+
+        return base_qs
+
+    def get_serializer_class(self):
+        if self.action in ("create", "partial_update", "update"):
+            return ArcheryTaskCreateUpdateSerializer
+        if self.action == "retrieve":
+            return ArcheryTaskDetailSerializer
+        return ArcheryTaskListSerializer
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        task = serializer.save(created_by=request.user)
+        output = ArcheryTaskDetailSerializer(task, context={"request": request})
+        return Response(output.data, status=status.HTTP_201_CREATED)
+
+    def update(self, request, *args, **kwargs):
+        return self.partial_update(request, *args, **kwargs)
+
+    def partial_update(self, request, *args, **kwargs):
+        task = self.get_object()
+        serializer = self.get_serializer(task, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        output = ArcheryTaskDetailSerializer(task, context={"request": request})
+        return Response(output.data)
+
+    def destroy(self, request, *args, **kwargs):
+        """Delete a task and automatically cascade-delete all associated scoring sessions."""
+        task = self.get_object()
+        task.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=True, methods=["get"], url_path="rankings")
+    def rankings(self, request, pk=None):
+        task = self.get_object()
+        if not _user_can_access_class(request.user, task.archery_class):
+            raise BusinessError("无权查看该任务排名。", code="forbidden", status_code=403)
+        from apps.scoring.services.rankings import build_task_rankings
+
+        sort_by = request.query_params.get("sort", "total_score")
+        data = build_task_rankings(task=task, current_user=request.user, sort_by=sort_by)
+        return Response(data)
+
+    @action(detail=True, methods=["post"], url_path="export-link")
+    def export_link(self, request, pk=None):
+        """Generate a short-lived stateless signed download link for Mini Program wx.downloadFile."""
+        task = self.get_object()
+        signer = TimestampSigner(salt=EXPORT_SIGNER_SALT)
+        signed_token = signer.sign(f"{task.id}:{request.user.id}")
+
+        from apps.scoring.services.exporter import build_export_filename
+
+        filename = build_export_filename(task)
+        export_path = reverse("task-export", kwargs={"pk": task.id})
+        download_url = request.build_absolute_uri(f"{export_path}?download_token={signed_token}")
+        return Response(
+            {
+                "download_url": download_url,
+                "filename": filename,
+                "expires_in": settings.EXPORT_LINK_EXPIRE_SECONDS,
+            }
+        )
+
+    @action(detail=True, methods=["get"], url_path="export")
+    def export(self, request, pk=None):
+        """Stream .xlsx gradebook for the task (supports JWT Header or short-lived signed token)."""
+        task = self.get_object()
+        download_token = request.query_params.get("download_token")
+        if download_token:
+            signer = TimestampSigner(salt=EXPORT_SIGNER_SALT)
+            try:
+                raw = signer.unsign(download_token, max_age=settings.EXPORT_LINK_EXPIRE_SECONDS)
+                token_task_id, _token_user_id = raw.split(":")
+                if int(token_task_id) != task.id:
+                    raise BusinessError("下载链接与目标任务不匹配。", code="invalid_export_token", status_code=403)
+            except SignatureExpired:
+                raise BusinessError("临时导出链接已过期，请重新生成。", code="export_token_expired", status_code=410)
+            except (BadSignature, ValueError):
+                raise BusinessError("临时导出链接签名无效。", code="invalid_export_token", status_code=403)
+
+        from apps.scoring.services.exporter import build_task_excel_response
+
+        return build_task_excel_response(task)

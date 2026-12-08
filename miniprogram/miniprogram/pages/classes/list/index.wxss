@@ -1,0 +1,76 @@
+.top-actions {
+  width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  gap: 16rpx;
+  margin-bottom: 24rpx;
+}
+
+.action-col {
+  flex: 1;
+  min-width: 0;
+}
+
+.class-card {
+  padding: 28rpx;
+}
+
+.class-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  flex: 1;
+  min-width: 0;
+}
+
+.class-name {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #0F172A;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.arrow-right {
+  font-size: 36rpx;
+  color: #94A3B8;
+}
+
+.class-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+  margin-top: 14rpx;
+  font-size: 24rpx;
+  color: #64748B;
+}
+
+.invite-strip {
+  margin-top: 20rpx;
+  padding: 14rpx 20rpx;
+  background: #F8FAFC;
+  border-radius: 12rpx;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.invite-label {
+  font-size: 24rpx;
+  color: #475569;
+}
+
+.invite-code {
+  font-family: monospace;
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #16324F;
+  letter-spacing: 2rpx;
+}
+
+.invite-copy {
+  font-size: 24rpx;
+  color: #16324F;
+  font-weight: 600;
+}

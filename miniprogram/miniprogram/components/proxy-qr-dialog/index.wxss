@@ -1,0 +1,120 @@
+.qr-dialog {
+  width: 620rpx;
+  background: #FFFFFF;
+  border-radius: 28rpx;
+  padding: 36rpx 32rpx;
+  box-sizing: border-box;
+  text-align: center;
+}
+
+.qr-header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12rpx;
+}
+
+.qr-title {
+  font-size: 34rpx;
+  font-weight: 700;
+  color: #0F172A;
+}
+
+.qr-subtitle {
+  font-size: 24rpx;
+  color: #64748B;
+  margin-top: 12rpx;
+  line-height: 1.5;
+}
+
+.qr-box {
+  position: relative;
+  width: 420rpx;
+  height: 420rpx;
+  margin: 28rpx auto 20rpx;
+  background: #FFFFFF;
+  border: 2rpx solid #E2E8F0;
+  border-radius: 20rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.qr-canvas {
+  width: 420rpx;
+  height: 420rpx;
+}
+
+.qr-expired-mask {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.82);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #FFFFFF;
+}
+
+.expired-text {
+  font-size: 32rpx;
+  font-weight: 700;
+}
+
+.expired-tip {
+  font-size: 24rpx;
+  margin-top: 10rpx;
+  color: #F7C927;
+}
+
+.qr-countdown {
+  font-size: 26rpx;
+  color: #475569;
+  margin-bottom: 16rpx;
+}
+
+.countdown-num {
+  font-weight: 700;
+  color: #16324F;
+  font-family: monospace;
+}
+
+.text-danger {
+  color: #DC2626;
+  font-weight: 600;
+}
+
+.qr-token-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #F8FAFC;
+  border-radius: 12rpx;
+  padding: 14rpx 20rpx;
+  margin-bottom: 24rpx;
+  font-size: 22rpx;
+}
+
+.token-label {
+  color: #64748B;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 430rpx;
+}
+
+.token-copy {
+  color: #16324F;
+  font-weight: 600;
+}
+
+.qr-footer {
+  display: flex;
+  gap: 16rpx;
+}
+
+.qr-btn-col {
+  flex: 1;
+  min-width: 0;
+}

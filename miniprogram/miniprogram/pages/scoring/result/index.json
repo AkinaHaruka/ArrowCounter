@@ -1,0 +1,11 @@
+{
+  "navigationBarTitleText": "结算报告",
+  "usingComponents": {
+    "t-button": "tdesign-miniprogram/button/button",
+    "t-tag": "tdesign-miniprogram/tag/tag",
+    "t-cell": "tdesign-miniprogram/cell/cell",
+    "t-cell-group": "tdesign-miniprogram/cell-group/cell-group",
+    "stat-summary": "/components/stat-summary/index",
+    "score-card": "/components/score-card/index"
+  }
+}

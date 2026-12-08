@@ -1,0 +1,33 @@
+<view class="keyboard-wrapper">
+  <view class="keyboard-grid">
+    <view
+      wx:for="{{keys}}"
+      wx:key="label"
+      class="key-btn {{item.colorClass}} {{disabled ? 'key-disabled' : ''}}"
+      hover-class="key-hover"
+      hover-stay-time="60"
+      data-label="{{item.label}}"
+      bindtap="onTapKey"
+    >
+      <text class="key-main">{{item.display}}</text>
+      <text wx:if="{{item.subText}}" class="key-sub">{{item.subText}}</text>
+    </view>
+  </view>
+
+  <view class="keyboard-actions">
+    <view
+      class="action-btn action-backspace {{disabled ? 'key-disabled' : ''}}"
+      hover-class="key-hover"
+      bindtap="onTapBackspace"
+    >
+      退格删除
+    </view>
+    <view
+      class="action-btn action-submit {{canSubmit && !submitting ? 'action-submit-ready' : ''}}"
+      hover-class="key-hover"
+      bindtap="onTapSubmit"
+    >
+      {{submitting ? '结算中...' : (canSubmit ? '完成并结算' : progressText || '请录满所有箭数')}}
+    </view>
+  </view>
+</view>

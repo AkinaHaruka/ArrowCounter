@@ -1,0 +1,84 @@
+<view class="page-container" wx:if="{{session}}">
+  <!-- 统计摘要大卡片 -->
+  <stat-summary
+    totalScore="{{session.total_score}}"
+    expectedMaxScore="{{expectedMaxScore}}"
+    avgScore="{{session.avg_score}}"
+    scoreVariance="{{session.score_variance}}"
+    scoreStdDev="{{session.score_std_dev}}"
+    tenPlusXCount="{{session.ten_plus_x_count}}"
+    xCount="{{session.x_count}}"
+    missCount="{{session.miss_count}}"
+    convertedGrade="{{session.converted_grade || ''}}"
+    gradeLabel="{{session.grade_label || ''}}"
+  />
+
+  <!-- 场次元数据 -->
+  <view class="card-flush meta-card">
+    <t-cell-group>
+      <t-cell title="场次类型" note="{{session.task_title ? (session.is_exam ? '考试：' + session.task_title : '任务：' + session.task_title) : '自由练习'}}" />
+      <t-cell title="射距与规格" note="{{session.distance}}米 · {{session.total_ends}}组×{{session.arrows_per_end}}箭" />
+      <t-cell title="射手" note="{{session.archer_name}}{{session.archer_student_no ? ' (' + session.archer_student_no + ')' : ''}}" />
+      <t-cell title="记分方式" note="{{session.scoring_mode_display}}" />
+      <t-cell title="记分员" note="{{session.scorer_name ? (session.scorer_name + (session.scorer_student_no ? ' (' + session.scorer_student_no + ')' : '')) : '-'}}" />
+      <t-cell title="结算时间" bordered="{{session.status === 'voided'}}" note="{{completedAtText}}" />
+      <t-cell wx:if="{{session.status === 'voided'}}" title="状态（已作废）" bordered="{{false}}" note="{{session.void_reason || '异常作废'}}" />
+    </t-cell-group>
+  </view>
+
+  <!-- 完整记分卡明细 -->
+  <view class="section-header" style="margin-top: 28rpx;">
+    <text class="section-title">每组每箭明细</text>
+    <text class="section-subtitle">区分显示标签与分值</text>
+  </view>
+  <score-card
+    endsData="{{session.ends_data}}"
+    totalEnds="{{session.total_ends}}"
+    arrowsPerEnd="{{session.arrows_per_end}}"
+    readonly="{{true}}"
+  />
+
+  <!-- 底部操作按钮 -->
+  <view class="result-actions">
+    <t-button
+      wx:if="{{session.task_id}}"
+      theme="primary"
+      size="large"
+      block
+      bind:tap="onGoTaskRanking"
+    >
+      查看班级成绩排名
+    </t-button>
+
+    <t-button
+      theme="{{session.task_id ? 'default' : 'primary'}}"
+      size="large"
+      block
+      bind:tap="onGoHome"
+    >
+      返回首页
+    </t-button>
+
+    <t-button
+      wx:if="{{session.can_void && session.status === 'completed'}}"
+      theme="danger"
+      variant="outline"
+      size="medium"
+      block
+      bind:tap="onTeacherVoid"
+    >
+      作废该异常记录（释放重测机会）
+    </t-button>
+
+    <t-button
+      wx:if="{{session.can_delete}}"
+      theme="danger"
+      variant="outline"
+      size="medium"
+      block
+      bind:tap="onDeleteSession"
+    >
+      {{session.task_id ? '删除该条任务记录（教师管理）' : '删除该自由训练记录'}}
+    </t-button>
+  </view>
+</view>

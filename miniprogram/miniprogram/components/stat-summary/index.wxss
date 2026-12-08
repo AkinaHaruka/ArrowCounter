@@ -1,0 +1,86 @@
+.stat-panel {
+  width: 100%;
+  box-sizing: border-box;
+  background: linear-gradient(135deg, #16324F 0%, #234B74 100%);
+  border-radius: 20rpx;
+  padding: 32rpx 28rpx;
+  color: #FFFFFF;
+}
+
+.hero-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  padding-bottom: 24rpx;
+  border-bottom: 1rpx solid rgba(255, 255, 255, 0.16);
+}
+
+.hero-label {
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.hero-score-line {
+  display: flex;
+  align-items: baseline;
+  margin-top: 6rpx;
+}
+
+.hero-score {
+  font-size: 72rpx;
+  font-weight: 700;
+  line-height: 1;
+  color: #F7C927;
+}
+
+.hero-max {
+  font-size: 28rpx;
+  color: rgba(255, 255, 255, 0.65);
+  margin-left: 8rpx;
+}
+
+.hero-grade {
+  text-align: right;
+}
+
+.grade-line {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12rpx;
+  margin-top: 8rpx;
+}
+
+.grade-val {
+  font-size: 48rpx;
+  font-weight: 700;
+  color: #FFFFFF;
+}
+
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20rpx 12rpx;
+  margin-top: 24rpx;
+}
+
+.metric-item {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 14rpx;
+  padding: 16rpx 10rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.metric-value {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #FFFFFF;
+}
+
+.metric-label {
+  font-size: 22rpx;
+  color: rgba(255, 255, 255, 0.75);
+  margin-top: 4rpx;
+}

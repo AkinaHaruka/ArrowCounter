@@ -1,0 +1,100 @@
+<view class="history-page">
+  <!-- 个人生涯统计卡片 -->
+  <view class="stats-banner" wx:if="{{stats}}">
+    <view class="stats-grid">
+      <view class="st-box">
+        <text class="st-num">{{stats.overall_avg_score}}</text>
+        <text class="st-lbl">生涯均环</text>
+      </view>
+      <view class="st-box">
+        <text class="st-num">{{stats.avg_variance}}</text>
+        <text class="st-lbl">平均方差</text>
+      </view>
+      <view class="st-box">
+        <text class="st-num">{{stats.total_sessions}}</text>
+        <text class="st-lbl">完成场次</text>
+      </view>
+      <view class="st-box">
+        <text class="st-num">{{stats.proxy_helped_count}}</text>
+        <text class="st-lbl">帮人代记</text>
+      </view>
+    </view>
+  </view>
+
+  <t-tabs value="{{scope}}" bind:change="onTabChange" theme="line">
+    <t-tab-panel label="我射的记录" value="archer" />
+    <t-tab-panel label="我代记的记录" value="scorer" />
+  </t-tabs>
+
+  <view class="page-container">
+    <view wx:if="{{!loading && sessions.length === 0}}" class="card">
+      <t-empty description="{{scope === 'archer' ? '还没有射箭记录，去首页开射吧' : '暂无帮他人代记的场次记录'}}" />
+    </view>
+
+    <view
+      wx:for="{{sessions}}"
+      wx:key="id"
+      class="card session-card"
+      data-id="{{item.id}}"
+      data-status="{{item.status}}"
+      bindtap="onOpenSession"
+    >
+      <view class="flex-between">
+        <view class="flex-row gap-12" style="flex:1;min-width:0;">
+          <t-tag
+            size="small"
+            theme="{{item.is_exam ? 'danger' : (item.task_id ? 'primary' : 'default')}}"
+            variant="light"
+          >
+            {{item.is_exam ? '考试' : (item.task_id ? '任务' : '练习')}}
+          </t-tag>
+          <text class="s-title">{{item.task_title || (item.distance + '米自由练习')}}</text>
+        </view>
+        <t-tag
+          size="small"
+          theme="{{item.status === 'completed' ? 'success' : (item.status === 'voided' ? 'default' : 'warning')}}"
+          variant="outline"
+        >
+          {{item.status_display}}
+        </t-tag>
+      </view>
+
+      <view class="s-middle">
+        <view class="s-score-col">
+          <text class="s-score-val">{{item.total_score}}</text>
+          <text class="s-score-unit">环</text>
+        </view>
+        <view class="s-metrics">
+          <text>均环 {{item.avg_score}} · 方差 {{item.score_variance}}</text>
+          <text>{{item.distance}}m · {{item.total_ends}}组×{{item.arrows_per_end}}箭 · {{item.scoring_mode_display}}</text>
+          <text>
+            {{scope === 'scorer' ? ('射手：' + item.archer_name) : ('记分员：' + (item.scorer_name || '待锁定'))}}
+            <text wx:if="{{item.converted_grade}}" class="grade-chip"> · 折算 {{item.converted_grade}}分</text>
+          </text>
+        </view>
+      </view>
+
+      <view class="s-footer">
+        <text>{{item.timeText}}</text>
+        <view class="s-footer-actions">
+          <text
+            wx:if="{{scope === 'archer' && !item.task_id && item.can_delete}}"
+            class="delete-link"
+            data-id="{{item.id}}"
+            catchtap="onDeleteSession"
+          >
+            删除
+          </text>
+          <text wx:elif="{{scope === 'archer' && item.task_id}}" class="locked-hint">
+            任务记录由教师管理
+          </text>
+          <text class="detail-link">{{item.status === 'completed' ? '查看报告 ›' : (item.status === 'voided' ? '查看详情 ›' : '继续记分 ›')}}</text>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{sessions.length > 0}}" class="load-more-tip">
+      {{hasMore ? '上拉加载更多...' : '已显示全部记录'}}
+    </view>
+  </view>
+</view>

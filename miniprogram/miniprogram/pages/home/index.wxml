@@ -1,0 +1,107 @@
+<view class="home-page">
+  <!-- 顶部英雄区 -->
+  <view class="hero-banner">
+    <view class="hero-top">
+      <view class="hero-user-left" bindtap="onGoProfileTab">
+        <image
+          wx:if="{{user && user.avatar_url}}"
+          class="hero-avatar-img"
+          src="{{user.avatar_url}}"
+          mode="aspectFill"
+        />
+        <view wx:else class="hero-avatar-fallback">
+          {{user && user.social_name ? user.social_name[0] : '箭'}}
+        </view>
+        <view class="hero-user-meta">
+          <text class="hero-greeting">你好，{{user ? (user.social_name || user.display_name) : '射箭手'}}</text>
+          <view class="hero-role-row">
+            <t-tag size="small" theme="{{user && user.role === 'teacher' ? 'warning' : 'primary'}}" variant="dark">
+              {{user && user.role === 'teacher' ? '授课教师' : '学生射手'}}
+            </t-tag>
+            <text wx:if="{{user && user.student_no}}" class="hero-sno">学号 {{user.student_no}}</text>
+          </view>
+        </view>
+      </view>
+      <view class="hero-badge" bindtap="onGoHistoryTab">
+        <text class="badge-num">{{stats ? stats.overall_avg_score : '0.00'}}</text>
+        <text class="badge-label">生涯均环</text>
+      </view>
+    </view>
+
+    <view class="hero-quick-stats" wx:if="{{stats}}">
+      <view class="q-stat">
+        <text class="q-val">{{stats.total_sessions}}</text>
+        <text class="q-lbl">完赛场次</text>
+      </view>
+      <view class="q-stat">
+        <text class="q-val">{{stats.total_arrows}}</text>
+        <text class="q-lbl">累计箭数</text>
+      </view>
+      <view class="q-stat">
+        <text class="q-val">{{stats.best_session_score}}</text>
+        <text class="q-lbl">单场最高</text>
+      </view>
+      <view class="q-stat">
+        <text class="q-val">{{stats.total_ten_plus_x}}</text>
+        <text class="q-lbl">10+X 环</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="page-container">
+    <!-- 核心动作网格 -->
+    <view class="action-grid">
+      <view class="action-card action-primary" bindtap="onGoFreeScoring">
+        <text class="action-title">自由练习记分</text>
+        <text class="action-desc">自定义距离 · 组数 · 箭数</text>
+      </view>
+      <view class="action-card action-gold" bindtap="onScanProxyQR">
+        <text class="action-title">扫码代记</text>
+        <text class="action-desc">扫描同学二维码录入</text>
+      </view>
+    </view>
+
+    <view class="sub-action-row">
+      <view class="sub-action-btn" bindtap="onInputProxyToken">口令代记入口</view>
+      <view class="sub-action-btn" bindtap="onGoJoinOrCreateClass">
+        {{user && user.role === 'teacher' ? '+ 创建新班级' : '+ 邀请码加入班级'}}
+      </view>
+    </view>
+
+    <!-- 进行中的课堂任务与考试 -->
+    <view class="card">
+      <view class="section-header">
+        <text class="section-title">班级任务与考试</text>
+        <text class="section-link" bindtap="onGoClassesTab">全部班级 ›</text>
+      </view>
+
+      <view wx:if="{{tasks.length === 0}}" class="empty-wrap">
+        <t-empty description="{{user && user.role === 'teacher' ? '尚未发布进行中的任务，前往班级创建' : '暂无待完成任务，可先加入班级或自由练习'}}" />
+      </view>
+
+      <view wx:for="{{tasks}}" wx:key="id" class="task-item" data-id="{{item.id}}" bindtap="onTapTask">
+        <view class="task-top">
+          <view class="task-title-wrap">
+            <t-tag
+              size="small"
+              theme="{{item.is_exam ? 'danger' : 'primary'}}"
+              variant="light"
+            >
+              {{item.task_type_display}}
+            </t-tag>
+            <text class="task-title">{{item.title}}</text>
+          </view>
+          <text wx:if="{{item.my_best_session}}" class="task-score-done">
+            {{item.my_best_session.total_score}} 环
+          </text>
+          <text wx:else class="task-score-todo">去完成 ›</text>
+        </view>
+        <view class="task-meta">
+          <text>{{item.class_name}}</text>
+          <text>{{item.distance}}m · {{item.total_ends}}组×{{item.arrows_per_end}}箭</text>
+          <text wx:if="{{item.require_proxy_scorer}}" class="meta-warn">强制扫码代记</text>
+        </view>
+      </view>
+    </view>
+  </view>
+</view>

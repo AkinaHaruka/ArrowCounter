@@ -1,0 +1,24 @@
+# Python / Django
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+*.sqlite3
+backend/.env
+backend/staticfiles/
+backend/media/
+
+# Node / Mini Program
+node_modules/
+miniprogram/miniprogram/miniprogram_npm/
+miniprogram/dist/
+**/project.private.config.json
+npm-debug.log*
+.DS_Store
+
+# IDE
+.vscode/
+.idea/
+*.swp

@@ -1,0 +1,16 @@
+{
+  "name": "dhuarrow-miniprogram",
+  "version": "1.0.0",
+  "description": "DHUArrow 射箭计分微信小程序（原生 TypeScript + TDesign）",
+  "private": true,
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "tdesign-miniprogram": "^1.8.0"
+  },
+  "devDependencies": {
+    "miniprogram-api-typings": "^4.0.0",
+    "typescript": "^5.6.3"
+  }
+}

@@ -1,0 +1,113 @@
+<view class="detail-page" wx:if="{{cls}}">
+  <!-- 班级头部卡片 -->
+  <view class="class-header">
+    <view class="header-main">
+      <text class="cls-name">{{cls.name}}</text>
+      <text class="cls-sub">
+        {{cls.semester ? cls.semester + ' · ' : ''}}授课教师：{{cls.teacher.display_name}} · {{cls.member_count}} 名学生
+      </text>
+    </view>
+
+    <view class="invite-row">
+      <view class="invite-info" bindtap="onCopyInviteCode">
+        <text class="inv-lbl">班级邀请码</text>
+        <text class="inv-val">{{cls.invite_code}}</text>
+        <text class="inv-copy">复制</text>
+      </view>
+      <view wx:if="{{cls.is_owner}}" class="inv-actions">
+        <t-button size="small" theme="light" bind:tap="onRefreshInviteCode">重置码</t-button>
+        <t-button size="small" theme="primary" bind:tap="onPublishTask">+ 发布任务/考试</t-button>
+      </view>
+    </view>
+  </view>
+
+  <!-- 三栏 Tabs：任务 / 成员 / 班级综合榜 -->
+  <t-tabs value="{{activeTab}}" bind:change="onTabChange" theme="line">
+    <t-tab-panel label="任务与考试 ({{tasks.length}})" value="tasks">
+      <view class="tab-body">
+        <view wx:if="{{tasks.length === 0}}" class="card">
+          <t-empty description="{{cls.is_owner ? '暂无任务，点击上方「发布任务/考试」' : '教师暂未发布任务'}}" />
+        </view>
+        <view
+          wx:for="{{tasks}}"
+          wx:key="id"
+          class="card task-card"
+          data-id="{{item.id}}"
+          bindtap="onOpenTask"
+        >
+          <view class="flex-between">
+            <view class="flex-row gap-12" style="flex:1;min-width:0;">
+              <t-tag size="small" theme="{{item.is_exam ? 'danger' : 'primary'}}" variant="light">
+                {{item.task_type_display}}
+              </t-tag>
+              <text class="task-title">{{item.title}}</text>
+            </view>
+            <t-tag size="small" theme="{{item.status === 'published' ? 'success' : 'default'}}" variant="outline">
+              {{item.status_display}}
+            </t-tag>
+          </view>
+          <view class="task-meta">
+            <text>{{item.distance}}m · {{item.total_ends}}组×{{item.arrows_per_end}}箭</text>
+            <text>已完成 {{item.completed_student_count}} 人</text>
+            <text wx:if="{{item.require_proxy_scorer}}" class="text-danger">强制扫码代记</text>
+          </view>
+          <view wx:if="{{item.my_best_session}}" class="my-best-strip">
+            我的最佳：{{item.my_best_session.total_score}} 环
+            <text wx:if="{{item.my_best_session.converted_grade}}"> · 折算 {{item.my_best_session.converted_grade}} 分</text>
+          </view>
+        </view>
+      </view>
+    </t-tab-panel>
+
+    <t-tab-panel label="成员 ({{members.length}})" value="members">
+      <view class="tab-body">
+        <view wx:if="{{members.length === 0}}" class="card">
+          <t-empty description="暂无学生加入" />
+        </view>
+        <view class="card" wx:else>
+          <view wx:for="{{members}}" wx:key="student_id" class="member-row">
+            <view>
+              <text class="member-name">{{item.real_name || '未填姓名'}}</text>
+              <text class="member-sno">学号：{{item.student_no || '未填写'}} · 已完成 {{item.completed_tasks_count}} 项任务</text>
+            </view>
+            <text
+              wx:if="{{cls.is_owner}}"
+              class="remove-btn"
+              data-id="{{item.student_id}}"
+              data-name="{{item.real_name || '未填姓名'}}"
+              bindtap="onRemoveMember"
+            >
+              移出
+            </text>
+          </view>
+        </view>
+      </view>
+    </t-tab-panel>
+
+    <t-tab-panel label="综合榜" value="rankings">
+      <view class="tab-body">
+        <view wx:if="{{!rankingsData || rankingsData.rankings.length === 0}}" class="card">
+          <t-empty description="暂无已结算成绩" />
+        </view>
+        <view wx:else>
+          <view wx:if="{{rankingsData.my_rank}}" class="my-rank-banner">
+            我的综合排名：第 {{rankingsData.my_rank.rank}} 名 · 箭均 {{rankingsData.my_rank.avg_arrow_score}} 环
+          </view>
+          <view class="card">
+            <view wx:for="{{rankingsData.rankings}}" wx:key="student_id" class="rank-row">
+              <view class="rank-num {{item.rank <= 3 ? 'rank-top' : ''}}">{{item.rank}}</view>
+              <view class="rank-info">
+                <text class="rank-name">{{item.real_name}}</text>
+                <text class="rank-sub">{{item.student_no}} · {{item.sessions_count}}场 / {{item.total_arrows}}箭 · 方差 {{item.avg_variance}}</text>
+              </view>
+              <view class="rank-score">
+                <text class="score-big">{{item.avg_arrow_score}}</text>
+                <text class="score-unit">均环</text>
+              </view>
+            </view>
+          </view>
+        </view>
+      </view>
+    </t-tab-panel>
+  </t-tabs>
+</view>

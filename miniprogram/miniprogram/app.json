@@ -1,0 +1,68 @@
+{
+  "pages": [
+    "pages/home/index",
+    "pages/classes/list/index",
+    "pages/classes/detail/index",
+    "pages/classes/create/index",
+    "pages/classes/join/index",
+    "pages/tasks/create/index",
+    "pages/tasks/detail/index",
+    "pages/tasks/ranking/index",
+    "pages/scoring/setup/index",
+    "pages/scoring/record/index",
+    "pages/scoring/result/index",
+    "pages/history/index",
+    "pages/profile/index"
+  ],
+  "window": {
+    "backgroundTextStyle": "dark",
+    "navigationBarBackgroundColor": "#16324F",
+    "navigationBarTitleText": "DHUArrow 射箭计分",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#F4F6F9"
+  },
+  "tabBar": {
+    "color": "#64748B",
+    "selectedColor": "#16324F",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "black",
+    "list": [
+      {
+        "pagePath": "pages/home/index",
+        "text": "首页",
+        "iconPath": "assets/tabbar/home.png",
+        "selectedIconPath": "assets/tabbar/home-active.png"
+      },
+      {
+        "pagePath": "pages/classes/list/index",
+        "text": "班级",
+        "iconPath": "assets/tabbar/classes.png",
+        "selectedIconPath": "assets/tabbar/classes-active.png"
+      },
+      {
+        "pagePath": "pages/history/index",
+        "text": "记录",
+        "iconPath": "assets/tabbar/history.png",
+        "selectedIconPath": "assets/tabbar/history-active.png"
+      },
+      {
+        "pagePath": "pages/profile/index",
+        "text": "我的",
+        "iconPath": "assets/tabbar/profile.png",
+        "selectedIconPath": "assets/tabbar/profile-active.png"
+      }
+    ]
+  },
+  "usingComponents": {
+    "t-button": "tdesign-miniprogram/button/button",
+    "t-tag": "tdesign-miniprogram/tag/tag",
+    "t-cell": "tdesign-miniprogram/cell/cell",
+    "t-cell-group": "tdesign-miniprogram/cell-group/cell-group",
+    "t-empty": "tdesign-miniprogram/empty/empty",
+    "t-loading": "tdesign-miniprogram/loading/loading",
+    "t-divider": "tdesign-miniprogram/divider/divider",
+    "t-notice-bar": "tdesign-miniprogram/notice-bar/notice-bar"
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

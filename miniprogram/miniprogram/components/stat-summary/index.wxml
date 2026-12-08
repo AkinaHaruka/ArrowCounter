@@ -1,0 +1,45 @@
+<view class="stat-panel">
+  <view class="hero-row">
+    <view class="hero-main">
+      <text class="hero-label">总环数</text>
+      <view class="hero-score-line">
+        <text class="hero-score">{{totalScore}}</text>
+        <text wx:if="{{expectedMaxScore > 0}}" class="hero-max"> / {{expectedMaxScore}}</text>
+      </view>
+    </view>
+    <view wx:if="{{convertedGrade}}" class="hero-grade">
+      <text class="hero-label">换算成绩</text>
+      <view class="grade-line">
+        <text class="grade-val">{{convertedGrade}}</text>
+        <t-tag wx:if="{{gradeLabel}}" size="small" theme="warning" variant="dark">{{gradeLabel}}</t-tag>
+      </view>
+    </view>
+  </view>
+
+  <view class="metric-grid">
+    <view class="metric-item">
+      <text class="metric-value">{{avgScore}}</text>
+      <text class="metric-label">箭均环数</text>
+    </view>
+    <view class="metric-item">
+      <text class="metric-value">{{scoreVariance}}</text>
+      <text class="metric-label">环数方差 σ²</text>
+    </view>
+    <view class="metric-item">
+      <text class="metric-value">{{scoreStdDev}}</text>
+      <text class="metric-label">标准差 σ</text>
+    </view>
+    <view class="metric-item">
+      <text class="metric-value">{{tenPlusXCount}}</text>
+      <text class="metric-label">10+X 环</text>
+    </view>
+    <view class="metric-item">
+      <text class="metric-value">{{xCount}}</text>
+      <text class="metric-label">X 环数</text>
+    </view>
+    <view class="metric-item">
+      <text class="metric-value">{{missCount}}</text>
+      <text class="metric-label">脱靶 (M)</text>
+    </view>
+  </view>
+</view>

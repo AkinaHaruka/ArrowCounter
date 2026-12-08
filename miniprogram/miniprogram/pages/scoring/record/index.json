@@ -1,0 +1,11 @@
+{
+  "navigationBarTitleText": "射箭记分",
+  "usingComponents": {
+    "t-button": "tdesign-miniprogram/button/button",
+    "t-tag": "tdesign-miniprogram/tag/tag",
+    "t-notice-bar": "tdesign-miniprogram/notice-bar/notice-bar",
+    "score-card": "/components/score-card/index",
+    "ring-keyboard": "/components/ring-keyboard/index",
+    "proxy-qr-dialog": "/components/proxy-qr-dialog/index"
+  }
+}

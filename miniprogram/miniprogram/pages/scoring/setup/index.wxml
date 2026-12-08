@@ -1,0 +1,88 @@
+<view class="page-container">
+  <!-- 距离配置 -->
+  <view class="card">
+    <view class="section-header">
+      <text class="section-title">射距（米）</text>
+      <t-stepper value="{{distance}}" min="{{1}}" max="{{200}}" theme="filled" bind:change="onDistanceStepper" />
+    </view>
+    <view class="preset-row">
+      <view
+        wx:for="{{distancePresets}}"
+        wx:key="*this"
+        class="preset-chip {{distance === item ? 'preset-active' : ''}}"
+        data-val="{{item}}"
+        bindtap="onSelectDistance"
+      >
+        {{item}}m
+      </view>
+    </view>
+  </view>
+
+  <!-- 组数与箭数配置 -->
+  <view class="card">
+    <view class="section-header">
+      <text class="section-title">总组数</text>
+      <t-stepper value="{{totalEnds}}" min="{{1}}" max="{{36}}" theme="filled" bind:change="onEndsStepper" />
+    </view>
+    <view class="preset-row">
+      <view
+        wx:for="{{endsPresets}}"
+        wx:key="*this"
+        class="preset-chip {{totalEnds === item ? 'preset-active' : ''}}"
+        data-val="{{item}}"
+        bindtap="onSelectEnds"
+      >
+        {{item}}组
+      </view>
+    </view>
+
+    <view class="divider-line"></view>
+
+    <view class="section-header">
+      <text class="section-title">每组箭数</text>
+      <t-stepper value="{{arrowsPerEnd}}" min="{{1}}" max="{{12}}" theme="filled" bind:change="onArrowsStepper" />
+    </view>
+    <view class="preset-row">
+      <view
+        wx:for="{{arrowsPresets}}"
+        wx:key="*this"
+        class="preset-chip {{arrowsPerEnd === item ? 'preset-active' : ''}}"
+        data-val="{{item}}"
+        bindtap="onSelectArrows"
+      >
+        {{item}}箭/组
+      </view>
+    </view>
+
+    <view class="summary-strip">
+      共 {{totalEnds * arrowsPerEnd}} 箭 · 理论满分 {{totalEnds * arrowsPerEnd * 10}} 环
+    </view>
+  </view>
+
+  <!-- 记分模式与 X 环选项 -->
+  <view class="card">
+    <view class="section-header">
+      <text class="section-title">记分方式</text>
+    </view>
+    <t-radio-group value="{{scoringMode}}" bind:change="onChangeMode">
+      <t-radio value="self" label="自己记录" content="适合日常个人练习，创建后直接开始录分" />
+      <t-radio value="proxy" label="扫码代记" content="生成 5 分钟临时二维码，由他人扫码锁定为您记分" />
+    </t-radio-group>
+
+    <view class="divider-line"></view>
+
+    <view class="flex-between">
+      <view>
+        <text class="switch-title">启用 X 环录入</text>
+        <text class="switch-desc">X 环按 10 环计分，额外计入同分决胜统计</text>
+      </view>
+      <t-switch value="{{allowXRing}}" bind:change="onToggleXRing" />
+    </view>
+  </view>
+
+  <view class="submit-wrap">
+    <t-button theme="primary" size="large" block loading="{{submitting}}" bind:tap="onStartSession">
+      {{scoringMode === 'proxy' ? '创建场次并生成代记码' : '开始记分'}}
+    </t-button>
+  </view>
+</view>

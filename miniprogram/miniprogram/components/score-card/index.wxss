@@ -1,0 +1,127 @@
+.scorecard {
+  width: 100%;
+  box-sizing: border-box;
+  background: #FFFFFF;
+  border-radius: 20rpx;
+  overflow: hidden;
+  border: 2rpx solid #E2E8F0;
+}
+
+.sc-header {
+  display: flex;
+  align-items: center;
+  background: #F8FAFC;
+  border-bottom: 2rpx solid #E2E8F0;
+  padding: 16rpx 12rpx;
+  font-size: 22rpx;
+  font-weight: 600;
+  color: #64748B;
+}
+
+.sc-row {
+  display: flex;
+  align-items: center;
+  padding: 14rpx 12rpx;
+  border-bottom: 1rpx solid #F1F5F9;
+}
+
+.sc-row:last-child {
+  border-bottom: none;
+}
+
+.sc-row-active {
+  background: #F0F6FC;
+}
+
+.sc-col-end {
+  width: 64rpx;
+  text-align: center;
+  font-size: 24rpx;
+  font-weight: 600;
+  color: #475569;
+  flex-shrink: 0;
+}
+
+.sc-arrows-wrap {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+  justify-content: center;
+}
+
+.sc-arrow-head {
+  width: 60rpx;
+  text-align: center;
+}
+
+.sc-cell {
+  width: 60rpx;
+  height: 60rpx;
+  border-radius: 12rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26rpx;
+  font-weight: 700;
+  box-sizing: border-box;
+}
+
+.sc-cell-active {
+  box-shadow: 0 0 0 4rpx #16324F;
+  transform: scale(1.06);
+}
+
+.sc-col-sub {
+  width: 72rpx;
+  text-align: center;
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #334155;
+  flex-shrink: 0;
+}
+
+.sc-col-cum {
+  width: 80rpx;
+  text-align: center;
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #16324F;
+  flex-shrink: 0;
+}
+
+.ring-gold {
+  background-color: #F7C927;
+  color: #1F2937;
+  border: 2rpx solid #E0B112;
+}
+.ring-red {
+  background-color: #E34D59;
+  color: #FFFFFF;
+  border: 2rpx solid #C93542;
+}
+.ring-blue {
+  background-color: #2B7DE9;
+  color: #FFFFFF;
+  border: 2rpx solid #1B66C9;
+}
+.ring-black {
+  background-color: #2C313A;
+  color: #FFFFFF;
+  border: 2rpx solid #1B1E24;
+}
+.ring-white {
+  background-color: #FFFFFF;
+  color: #1F2937;
+  border: 2rpx solid #CBD5E1;
+}
+.ring-miss {
+  background-color: #94A3B8;
+  color: #FFFFFF;
+  border: 2rpx solid #64748B;
+}
+.ring-empty {
+  background-color: #F1F5F9;
+  color: #94A3B8;
+  border: 2rpx dashed #CBD5E1;
+}

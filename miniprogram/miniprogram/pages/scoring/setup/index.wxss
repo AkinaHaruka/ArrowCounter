@@ -1,0 +1,57 @@
+.preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14rpx;
+}
+
+.preset-chip {
+  padding: 12rpx 26rpx;
+  border-radius: 999rpx;
+  background: #F1F5F9;
+  color: #334155;
+  font-size: 26rpx;
+  font-weight: 500;
+  border: 2rpx solid transparent;
+}
+
+.preset-active {
+  background: #E8EFF6;
+  color: #16324F;
+  border-color: #16324F;
+  font-weight: 700;
+}
+
+.divider-line {
+  height: 2rpx;
+  background: #F1F5F9;
+  margin: 28rpx 0;
+}
+
+.summary-strip {
+  margin-top: 24rpx;
+  padding: 16rpx 20rpx;
+  background: #F8FAFC;
+  border-radius: 12rpx;
+  font-size: 26rpx;
+  color: #16324F;
+  font-weight: 600;
+  text-align: center;
+}
+
+.switch-title {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #0F172A;
+}
+
+.switch-desc {
+  display: block;
+  font-size: 22rpx;
+  color: #64748B;
+  margin-top: 4rpx;
+}
+
+.submit-wrap {
+  margin-top: 12rpx;
+}

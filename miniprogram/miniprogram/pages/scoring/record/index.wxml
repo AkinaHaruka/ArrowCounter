@@ -1,0 +1,87 @@
+<view class="record-page" wx:if="{{session}}">
+  <!-- 顶部状态与实时总分栏 -->
+  <view class="top-bar">
+    <view class="top-info">
+      <view class="title-line">
+        <t-tag wx:if="{{session.is_exam}}" size="small" theme="danger" variant="dark">考试防作弊</t-tag>
+        <t-tag wx:elif="{{session.task_id}}" size="small" theme="primary" variant="dark">课堂任务</t-tag>
+        <t-tag wx:else size="small" theme="default" variant="light">自由练习</t-tag>
+        <text class="session-title">{{session.task_title || (session.distance + '米自由练习')}}</text>
+      </view>
+      <view class="people-line">
+        <text>射手：{{session.archer_name}}</text>
+        <text class="sep">|</text>
+        <text>记分员：{{session.scorer_name || '待扫码锁定'}}</text>
+      </view>
+    </view>
+
+    <view class="live-score-box">
+      <text class="live-score-num">{{liveTotalScore}}</text>
+      <text class="live-score-sub">{{session.distance}}m · {{filledArrows}}/{{expectedArrows}}</text>
+    </view>
+  </view>
+
+  <!-- 待扫码锁定提示条 -->
+  <view wx:if="{{session.status === 'waiting_scorer'}}" class="status-banner banner-wait">
+    <view>
+      <text class="banner-title">等待他人扫码担任记分员</text>
+      <text class="banner-desc">对方扫码后将自动进入实时同步状态</text>
+    </view>
+    <t-button theme="primary" size="small" bind:tap="onOpenQRDialog">出示二维码</t-button>
+  </view>
+
+  <!-- 代记观赛只读态提示条 -->
+  <view wx:elif="{{session.scoring_mode === 'proxy' && !session.can_edit}}" class="status-banner banner-watch">
+    <view>
+      <text class="banner-title">实时观赛模式（只读）</text>
+      <text class="banner-desc">记分员 {{session.scorer_name}} 正在为您录入环数，每 4 秒自动同步</text>
+    </view>
+  </view>
+
+  <!-- 实时暂存提示与放弃入口 -->
+  <view class="toolbar-row">
+    <text class="sync-hint">
+      {{session.can_edit ? (savingHint || '点击记分卡任意格可回改') : '等待记分员完成录入并结算'}}
+    </text>
+    <text wx:if="{{session.can_void}}" class="void-link" bindtap="onVoidSession">放弃本场</text>
+  </view>
+
+  <!-- 可滚动记分卡区域 -->
+  <scroll-view scroll-y class="scorecard-scroll">
+    <score-card
+      endsData="{{endsData}}"
+      totalEnds="{{session.total_ends}}"
+      arrowsPerEnd="{{session.arrows_per_end}}"
+      activeEndNo="{{activeEndNo}}"
+      activeArrowNo="{{activeArrowNo}}"
+      readonly="{{!session.can_edit}}"
+      bind:select="onSelectCell"
+    />
+    <view class="scroll-spacer"></view>
+  </scroll-view>
+
+  <!-- 底部固定靶面配色环数键盘（仅授权记分人可见） -->
+  <view wx:if="{{session.can_edit}}" class="keyboard-dock">
+    <ring-keyboard
+      allowXRing="{{session.allow_x_ring}}"
+      canSubmit="{{canSubmit}}"
+      submitting="{{submitting}}"
+      progressText="{{progressText}}"
+      bind:input="onKeyboardInput"
+      bind:backspace="onKeyboardBackspace"
+      bind:submit="onTapSubmit"
+    />
+  </view>
+
+  <!-- 5 分钟临时二维码弹窗 -->
+  <proxy-qr-dialog
+    visible="{{qrVisible}}"
+    qrPayload="{{qrInfo ? qrInfo.qr_payload : ''}}"
+    token="{{qrInfo ? qrInfo.token : ''}}"
+    expiresAt="{{qrInfo ? qrInfo.expires_at : ''}}"
+    isExam="{{session.is_exam}}"
+    refreshing="{{qrRefreshing}}"
+    bind:refresh="onRefreshQR"
+    bind:close="onCloseQRDialog"
+  />
+</view>

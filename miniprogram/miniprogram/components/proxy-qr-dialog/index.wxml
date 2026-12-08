@@ -1,0 +1,41 @@
+<t-popup visible="{{visible}}" placement="center" bind:visible-change="onVisibleChange">
+  <view class="qr-dialog">
+    <view class="qr-header">
+      <text class="qr-title">请他人扫码担任记分员</text>
+      <t-tag wx:if="{{isExam}}" size="small" theme="danger" variant="light">考试防作弊锁定</t-tag>
+    </view>
+
+    <view class="qr-subtitle">
+      对方打开本小程序首页点击「扫码代记」扫此码，即可为您录入环数
+    </view>
+
+    <view class="qr-box">
+      <canvas id="proxyQrCanvas" type="2d" class="qr-canvas"></canvas>
+      <view wx:if="{{isExpired}}" class="qr-expired-mask" bindtap="onRefresh">
+        <text class="expired-text">二维码已过期</text>
+        <text class="expired-tip">点击重新生成</text>
+      </view>
+    </view>
+
+    <view class="qr-countdown">
+      <text wx:if="{{!isExpired}}">有效倒计时：<text class="countdown-num">{{countdownText}}</text></text>
+      <text wx:else class="text-danger">已超过 5 分钟有效期，请刷新</text>
+    </view>
+
+    <view class="qr-token-row" bindtap="onCopyToken">
+      <text class="token-label">备用口令：{{token}}</text>
+      <text class="token-copy">复制</text>
+    </view>
+
+    <view class="qr-footer">
+      <view class="qr-btn-col">
+        <t-button theme="default" size="medium" block bind:tap="onClose">后台等待</t-button>
+      </view>
+      <view class="qr-btn-col">
+        <t-button theme="primary" size="medium" block loading="{{refreshing}}" bind:tap="onRefresh">
+          刷新二维码
+        </t-button>
+      </view>
+    </view>
+  </view>
+</t-popup>

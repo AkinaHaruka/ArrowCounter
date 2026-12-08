@@ -1,0 +1,33 @@
+<view class="page-container">
+  <view class="card form-card">
+    <t-input
+      label="邀请码"
+      placeholder="请输入教师提供的 6 位邀请码"
+      value="{{inviteCode}}"
+      maxlength="{{12}}"
+      bind:change="onCodeChange"
+    />
+    <t-input
+      label="真实姓名"
+      placeholder="用于班级排名与成绩单导出"
+      value="{{realName}}"
+      maxlength="{{30}}"
+      bind:change="onNameChange"
+    />
+    <t-input
+      label="学号"
+      placeholder="请输入本人学号"
+      value="{{studentNo}}"
+      maxlength="{{32}}"
+      bind:change="onStudentNoChange"
+    />
+  </view>
+
+  <view class="tip-box">
+    请务必填写真实姓名与学号，加入班级后将同步用于课堂任务与期末射箭考试成绩汇总。
+  </view>
+
+  <t-button theme="primary" size="large" block loading="{{submitting}}" bind:tap="onSubmit">
+    验证并加入班级
+  </t-button>
+</view>

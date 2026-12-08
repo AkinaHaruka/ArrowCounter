@@ -1,0 +1,131 @@
+<view class="page-container" wx:if="{{task}}">
+  <!-- 顶部任务卡片 -->
+  <view class="card hero-task">
+    <view class="flex-between">
+      <t-tag theme="{{task.is_exam ? 'danger' : 'primary'}}" variant="dark" size="medium">
+        {{task.task_type_display}}
+      </t-tag>
+      <t-tag theme="{{task.status === 'published' ? 'success' : 'default'}}" variant="light">
+        {{task.status_display}}
+      </t-tag>
+    </view>
+
+    <text class="task-title">{{task.title}}</text>
+    <text class="task-class">{{task.class_name}} · 发布教师：{{task.created_by.display_name}}</text>
+    <text wx:if="{{task.description}}" class="task-desc">{{task.description}}</text>
+
+    <view wx:if="{{task.require_proxy_scorer}}" class="anticheat-box">
+      防作弊要求：本场次强制要求他人扫码代记，后端严格校验「记分员 ≠ 射手」。
+    </view>
+  </view>
+
+  <!-- 规格与换算标准 -->
+  <view class="card-flush">
+    <t-cell-group>
+      <t-cell title="射距与规格" note="{{task.distance}}米 · {{task.total_ends}}组×{{task.arrows_per_end}}箭（共{{task.total_arrows_expected}}箭）" />
+      <t-cell title="X 环录入" note="{{task.allow_x_ring ? '已开启（10环，计入同分决胜）' : '未开启'}}" />
+      <t-cell title="限交次数" note="{{task.max_attempts > 0 ? '限 ' + task.max_attempts + ' 次有效提交' : '不限次数（取最佳成绩排名）'}}" />
+      <t-cell title="已完成人数" note="{{task.completed_student_count}} 人" />
+      <t-cell
+        title="计分换算标准"
+        bordered="{{false}}"
+        note="{{task.scoring_rule.mode === 'threshold_table' ? '分段对照表' : (task.scoring_rule.mode === 'linear' ? '满分 ' + task.scoring_rule.target_full_ring + ' 环线性折算' : '按原始总环数计分')}}"
+      />
+    </t-cell-group>
+  </view>
+
+  <!-- 分段换算规则明细预览 -->
+  <view
+    wx:if="{{task.scoring_rule && task.scoring_rule.mode === 'threshold_table' && task.scoring_rule.thresholds}}"
+    class="card"
+    style="margin-top: 24rpx;"
+  >
+    <view class="section-header">
+      <text class="section-title">换算标准对照表</text>
+    </view>
+    <view class="th-grid">
+      <view wx:for="{{task.scoring_rule.thresholds}}" wx:key="index" class="th-chip">
+        <text class="th-ring">≥ {{item.min_ring}} 环</text>
+        <text class="th-grade">{{item.grade}} 分 {{item.label ? '(' + item.label + ')' : ''}}</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 主操作区 -->
+  <view class="action-group">
+    <t-button
+      wx:if="{{task.status === 'published'}}"
+      theme="primary"
+      size="large"
+      block
+      loading="{{starting}}"
+      bind:tap="onStartTask"
+    >
+      {{task.active_session_id ? '继续当前进行中的场次' : (task.is_exam ? '开启考试（生成代记二维码）' : '开始任务记分')}}
+    </t-button>
+
+    <t-button theme="default" size="large" block bind:tap="onOpenRanking">
+      查看班级成绩排名
+    </t-button>
+
+    <t-button
+      wx:if="{{task.is_owner}}"
+      theme="light"
+      size="large"
+      block
+      loading="{{exporting}}"
+      bind:tap="onExportExcel"
+    >
+      导出 Excel 成绩单（预览 / 转发）
+    </t-button>
+
+    <t-button
+      wx:if="{{task.is_owner}}"
+      theme="danger"
+      variant="outline"
+      size="medium"
+      block
+      bind:tap="onToggleTaskStatus"
+    >
+      {{task.status === 'published' ? '关闭任务（停止提交）' : '重新开放任务'}}
+    </t-button>
+
+    <t-button
+      wx:if="{{task.is_owner}}"
+      theme="danger"
+      size="medium"
+      block
+      bind:tap="onDeleteTask"
+    >
+      删除任务（同时删除全部关联成绩）
+    </t-button>
+  </view>
+
+  <!-- 我的提交记录 -->
+  <view wx:if="{{task.my_sessions && task.my_sessions.length > 0}}" class="card" style="margin-top: 24rpx;">
+    <view class="section-header">
+      <text class="section-title">我的参与记录</text>
+    </view>
+    <view
+      wx:for="{{task.my_sessions}}"
+      wx:key="id"
+      class="session-row"
+      data-id="{{item.id}}"
+      data-status="{{item.status}}"
+      bindtap="onOpenSession"
+    >
+      <view>
+        <text class="s-score">
+          {{item.status === 'completed' ? item.total_score + ' 环' : (item.status === 'voided' ? '已作废' : '进行中')}}
+        </text>
+        <text class="s-meta">
+          记分员：{{item.scorer_name || '待锁定'}} · 均环 {{item.avg_score}} · 方差 {{item.score_variance}}
+        </text>
+      </view>
+      <view class="s-right">
+        <text wx:if="{{item.converted_grade}}" class="s-grade">{{item.converted_grade}}分</text>
+        <text class="s-arrow">›</text>
+      </view>
+    </view>
+  </view>
+</view>

@@ -1,0 +1,95 @@
+<view class="ranking-page" wx:if="{{data}}">
+  <!-- 顶部汇总条 -->
+  <view class="summary-header">
+    <view class="flex-between">
+      <text class="header-title">{{data.task_title}}</text>
+      <t-button
+        wx:if="{{isOwner}}"
+        size="small"
+        theme="light"
+        loading="{{exporting}}"
+        bind:tap="onExportExcel"
+      >
+        导出 Excel
+      </t-button>
+    </view>
+
+    <view class="summary-grid">
+      <view class="sum-item">
+        <text class="sum-val">{{data.summary.completed_count}}/{{data.summary.total_students}}</text>
+        <text class="sum-lbl">已完成人数</text>
+      </view>
+      <view class="sum-item">
+        <text class="sum-val">{{data.summary.avg_total_score}}</text>
+        <text class="sum-lbl">班级均总环</text>
+      </view>
+      <view class="sum-item">
+        <text class="sum-val">{{data.summary.highest_total_score}}</text>
+        <text class="sum-lbl">最高总环</text>
+      </view>
+      <view class="sum-item" wx:if="{{data.summary.pass_rate !== null}}">
+        <text class="sum-val">{{data.summary.pass_rate}}%</text>
+        <text class="sum-lbl">及格率</text>
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{data.my_rank}}" class="my-rank-card">
+    <text>我的排名：第 <text class="em">{{data.my_rank.rank}}</text> 名 · 总分 <text class="em">{{data.my_rank.total_score}}</text> 环</text>
+    <text wx:if="{{data.my_rank.converted_grade}}" class="my-grade">{{data.my_rank.converted_grade}} 分 ({{data.my_rank.grade_label}})</text>
+  </view>
+
+  <t-tabs wx:if="{{isOwner}}" value="{{activeTab}}" bind:change="onTabChange" theme="line">
+    <t-tab-panel label="成绩排名 ({{data.rankings.length}})" value="completed" />
+    <t-tab-panel label="未完成名单 ({{data.uncompleted_students.length}})" value="uncompleted" />
+  </t-tabs>
+
+  <view class="page-container">
+    <!-- 已完成排名列表 -->
+    <view wx:if="{{activeTab === 'completed'}}">
+      <view wx:if="{{data.rankings.length === 0}}" class="card">
+        <t-empty description="暂无人完成该任务" />
+      </view>
+
+      <view class="card" wx:else>
+        <view class="tie-hint">排序规则：总环数 → 10+X数 → X环数 → 方差(越小越稳)</view>
+        <view
+          wx:for="{{data.rankings}}"
+          wx:key="student_id"
+          class="rank-row"
+          data-session-id="{{item.session_id}}"
+          bindtap="onOpenSession"
+        >
+          <view class="rank-badge {{item.rank === 1 ? 'r-1' : (item.rank === 2 ? 'r-2' : (item.rank === 3 ? 'r-3' : ''))}}">
+            {{item.rank}}
+          </view>
+          <view class="rank-body">
+            <view class="flex-row gap-12">
+              <text class="stu-name">{{item.real_name}}</text>
+              <text class="stu-no">{{item.student_no}}</text>
+            </view>
+            <text class="stu-stats">
+              均环 {{item.avg_score}} · 方差 {{item.score_variance}} · 10+X:{{item.ten_plus_x_count}} / X:{{item.x_count}}
+            </text>
+            <text class="stu-scorer">记分员：{{item.scorer_name || '-'}}{{item.scorer_student_no ? ' (' + item.scorer_student_no + ')' : ''}}</text>
+          </view>
+          <view class="rank-right">
+            <text class="total-ring">{{item.total_score}}<text class="unit">环</text></text>
+            <text wx:if="{{item.converted_grade}}" class="conv-grade">{{item.converted_grade}}分</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 教师端：未完成学生名单 -->
+    <view wx:else class="card">
+      <view wx:if="{{data.uncompleted_students.length === 0}}">
+        <t-empty description="全班均已完成！" />
+      </view>
+      <view wx:for="{{data.uncompleted_students}}" wx:key="student_id" class="uncomp-row">
+        <text class="stu-name">{{item.real_name}}</text>
+        <text class="stu-no">{{item.student_no || '无学号'}}</text>
+      </view>
+    </view>
+  </view>
+</view>

@@ -1,0 +1,57 @@
+<view class="page-container">
+  <view class="top-actions">
+    <view wx:if="{{user && user.role === 'teacher'}}" class="action-col">
+      <t-button
+        theme="primary"
+        size="medium"
+        block
+        bind:tap="onCreateClass"
+      >
+        + 创建新班级
+      </t-button>
+    </view>
+    <view class="action-col">
+      <t-button
+        theme="{{user && user.role === 'teacher' ? 'default' : 'primary'}}"
+        size="medium"
+        block
+        bind:tap="onJoinClass"
+      >
+        输入邀请码加入班级
+      </t-button>
+    </view>
+  </view>
+
+  <view wx:if="{{!loading && classes.length === 0}}" class="card">
+    <t-empty description="{{user && user.role === 'teacher' ? '尚未创建班级，点击上方按钮新建班级' : '尚未加入任何班级，向老师获取邀请码加入'}}" />
+  </view>
+
+  <view
+    wx:for="{{classes}}"
+    wx:key="id"
+    class="card class-card"
+    data-id="{{item.id}}"
+    bindtap="onOpenClass"
+  >
+    <view class="flex-between">
+      <view class="class-title-wrap">
+        <t-tag size="small" theme="{{item.is_owner ? 'warning' : 'primary'}}" variant="light">
+          {{item.is_owner ? '我授课' : '已加入'}}
+        </t-tag>
+        <text class="class-name">{{item.name}}</text>
+      </view>
+      <text class="arrow-right">›</text>
+    </view>
+
+    <view class="class-meta">
+      <text wx:if="{{item.semester}}">学期：{{item.semester}}</text>
+      <text>教师：{{item.teacher.display_name}}</text>
+      <text>{{item.member_count}} 名学生 · {{item.task_count}} 个任务</text>
+    </view>
+
+    <view class="invite-strip" catchtap="onCopyInviteCode" data-code="{{item.invite_code}}">
+      <text class="invite-label">邀请码：<text class="invite-code">{{item.invite_code}}</text></text>
+      <text class="invite-copy">点击复制</text>
+    </view>
+  </view>
+</view>

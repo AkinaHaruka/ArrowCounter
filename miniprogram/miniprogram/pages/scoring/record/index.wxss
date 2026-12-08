@@ -1,0 +1,133 @@
+.record-page {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: #F4F6F9;
+}
+
+.top-bar {
+  background: #16324F;
+  color: #FFFFFF;
+  padding: 20rpx 28rpx 24rpx;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.top-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.title-line {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.session-title {
+  font-size: 30rpx;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.people-line {
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.sep {
+  margin: 0 12rpx;
+  opacity: 0.5;
+}
+
+.live-score-box {
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.live-score-num {
+  display: block;
+  font-size: 52rpx;
+  font-weight: 700;
+  color: #F7C927;
+  line-height: 1;
+}
+
+.live-score-sub {
+  font-size: 22rpx;
+  color: rgba(255, 255, 255, 0.76);
+}
+
+.status-banner {
+  margin: 20rpx 28rpx 0;
+  padding: 20rpx 24rpx;
+  border-radius: 16rpx;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16rpx;
+  box-sizing: border-box;
+}
+
+.banner-wait {
+  background: #FEF3C7;
+  border: 2rpx solid #F59E0B;
+}
+
+.banner-watch {
+  background: #E0F2FE;
+  border: 2rpx solid #0284C7;
+}
+
+.banner-title {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #0F172A;
+}
+
+.banner-desc {
+  display: block;
+  font-size: 22rpx;
+  color: #475569;
+  margin-top: 4rpx;
+}
+
+.toolbar-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16rpx 28rpx 12rpx;
+}
+
+.sync-hint {
+  font-size: 24rpx;
+  color: #64748B;
+}
+
+.void-link {
+  font-size: 24rpx;
+  color: #DC2626;
+  font-weight: 500;
+}
+
+.scorecard-scroll {
+  flex: 1;
+  width: 100%;
+  padding: 0 28rpx;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.scroll-spacer {
+  height: 40rpx;
+}
+
+.keyboard-dock {
+  flex-shrink: 0;
+}

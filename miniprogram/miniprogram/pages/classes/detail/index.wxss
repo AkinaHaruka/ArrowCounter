@@ -1,0 +1,200 @@
+.class-header {
+  background: linear-gradient(145deg, #16324F 0%, #244C75 100%);
+  padding: 28rpx;
+  color: #FFFFFF;
+}
+
+.cls-name {
+  display: block;
+  font-size: 38rpx;
+  font-weight: 700;
+}
+
+.cls-sub {
+  display: block;
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.78);
+  margin-top: 8rpx;
+}
+
+.invite-row {
+  margin-top: 24rpx;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 16rpx;
+  padding: 16rpx 20rpx;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14rpx;
+}
+
+.invite-info {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.inv-lbl {
+  font-size: 22rpx;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.inv-val {
+  font-size: 30rpx;
+  font-weight: 700;
+  font-family: monospace;
+  color: #F7C927;
+  letter-spacing: 2rpx;
+}
+
+.inv-copy {
+  font-size: 22rpx;
+  padding: 4rpx 12rpx;
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 8rpx;
+}
+
+.inv-actions {
+  display: flex;
+  gap: 12rpx;
+}
+
+.tab-body {
+  padding: 24rpx 28rpx 48rpx;
+}
+
+.task-title {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #0F172A;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+  margin-top: 12rpx;
+  font-size: 24rpx;
+  color: #64748B;
+}
+
+.my-best-strip {
+  margin-top: 14rpx;
+  padding: 10rpx 16rpx;
+  background: #F0FDF4;
+  color: #15803D;
+  border-radius: 10rpx;
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
+.member-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20rpx 0;
+  border-bottom: 1rpx solid #F1F5F9;
+}
+
+.member-row:last-child {
+  border-bottom: none;
+}
+
+.member-name {
+  display: block;
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #0F172A;
+}
+
+.member-sno {
+  display: block;
+  font-size: 24rpx;
+  color: #64748B;
+  margin-top: 4rpx;
+}
+
+.remove-btn {
+  font-size: 24rpx;
+  color: #DC2626;
+  padding: 8rpx 16rpx;
+}
+
+.my-rank-banner {
+  background: #E8EFF6;
+  color: #16324F;
+  font-size: 26rpx;
+  font-weight: 700;
+  padding: 18rpx 24rpx;
+  border-radius: 16rpx;
+  margin-bottom: 20rpx;
+}
+
+.rank-row {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  padding: 18rpx 0;
+  border-bottom: 1rpx solid #F1F5F9;
+}
+
+.rank-row:last-child {
+  border-bottom: none;
+}
+
+.rank-num {
+  width: 52rpx;
+  height: 52rpx;
+  border-radius: 50%;
+  background: #F1F5F9;
+  color: #475569;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.rank-top {
+  background: #F7C927;
+  color: #1E293B;
+}
+
+.rank-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.rank-name {
+  display: block;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.rank-sub {
+  display: block;
+  font-size: 22rpx;
+  color: #64748B;
+  margin-top: 4rpx;
+}
+
+.rank-score {
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.score-big {
+  font-size: 34rpx;
+  font-weight: 700;
+  color: #16324F;
+}
+
+.score-unit {
+  font-size: 22rpx;
+  color: #64748B;
+  margin-left: 4rpx;
+}

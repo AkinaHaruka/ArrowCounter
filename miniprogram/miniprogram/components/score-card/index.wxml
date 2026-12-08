@@ -1,0 +1,29 @@
+<view class="scorecard">
+  <view class="sc-header">
+    <view class="sc-col-end">组</view>
+    <view class="sc-arrows-wrap">
+      <view wx:for="{{arrowHeaders}}" wx:key="*this" class="sc-arrow-head">{{item}}</view>
+    </view>
+    <view class="sc-col-sub">组计</view>
+    <view class="sc-col-cum">累计</view>
+  </view>
+
+  <view wx:for="{{rows}}" wx:key="endNo" class="sc-row {{(!readonly && item.endNo === activeEndNo) ? 'sc-row-active' : ''}}">
+    <view class="sc-col-end">G{{item.endNo}}</view>
+    <view class="sc-arrows-wrap">
+      <view
+        wx:for="{{item.arrows}}"
+        wx:for-item="arrow"
+        wx:key="arrowNo"
+        class="sc-cell {{arrow.badgeClass}} {{arrow.isActive ? 'sc-cell-active' : ''}}"
+        data-end="{{item.endNo}}"
+        data-arrow="{{arrow.arrowNo}}"
+        bindtap="onSelectCell"
+      >
+        {{arrow.label || '-'}}
+      </view>
+    </view>
+    <view class="sc-col-sub">{{item.endTotal}}</view>
+    <view class="sc-col-cum">{{item.cumulativeTotal}}</view>
+  </view>
+</view>

@@ -1,0 +1,10 @@
+.form-card {
+  padding: 12rpx 0;
+}
+
+.tip-box {
+  font-size: 24rpx;
+  color: #64748B;
+  margin: 0 8rpx 28rpx;
+  line-height: 1.5;
+}

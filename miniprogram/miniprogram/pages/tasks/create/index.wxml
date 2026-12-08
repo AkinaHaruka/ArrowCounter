@@ -1,0 +1,129 @@
+<view class="page-container">
+  <!-- 任务类型选择 -->
+  <view class="card">
+    <view class="section-header">
+      <text class="section-title">任务类型</text>
+    </view>
+    <t-radio-group value="{{taskType}}" bind:change="onTaskTypeChange">
+      <t-radio value="practice" label="课堂任务" content="日常随堂训练，可选自记或互评代记" />
+      <t-radio value="exam" label="考试任务" content="自动开启防作弊（强制他人扫码代记 + 校验记分员≠射手）" />
+    </t-radio-group>
+  </view>
+
+  <!-- 基本信息 -->
+  <view class="card form-card">
+    <t-input
+      label="任务标题"
+      placeholder="{{taskType === 'exam' ? '如：期末18米射箭考试' : '如：第5周 18米基础练习'}}"
+      value="{{title}}"
+      bind:change="onTitleChange"
+    />
+    <view class="textarea-block">
+      <text class="field-label">说明与注意事项（选填）</text>
+      <t-textarea
+        placeholder="可填写分组规则、器材要求等"
+        value="{{description}}"
+        maxlength="{{300}}"
+        bordered
+        bind:change="onDescChange"
+      />
+    </view>
+  </view>
+
+  <!-- 射箭规格配置 -->
+  <view class="card">
+    <view class="stepper-row">
+      <text class="row-label">射距（米）</text>
+      <t-stepper value="{{distance}}" min="{{1}}" max="{{200}}" theme="filled" bind:change="onDistanceChange" />
+    </view>
+    <view class="stepper-row">
+      <text class="row-label">总组数</text>
+      <t-stepper value="{{totalEnds}}" min="{{1}}" max="{{36}}" theme="filled" bind:change="onEndsChange" />
+    </view>
+    <view class="stepper-row">
+      <text class="row-label">每组箭数</text>
+      <t-stepper value="{{arrowsPerEnd}}" min="{{1}}" max="{{12}}" theme="filled" bind:change="onArrowsChange" />
+    </view>
+    <view class="stepper-row">
+      <view>
+        <text class="row-label">限考/限交次数</text>
+        <text class="row-sub">0 表示不限制；考试默认 1 次</text>
+      </view>
+      <t-stepper value="{{maxAttempts}}" min="{{0}}" max="{{20}}" theme="filled" bind:change="onMaxAttemptsChange" />
+    </view>
+    <view class="stepper-row">
+      <text class="row-label">启用 X 环</text>
+      <t-switch value="{{allowXRing}}" bind:change="onToggleXRing" />
+    </view>
+    <view class="stepper-row">
+      <view>
+        <text class="row-label">强制他人扫码代记</text>
+        <text class="row-sub" wx:if="{{taskType === 'exam'}}">考试模式已自动锁定开启</text>
+      </view>
+      <t-switch value="{{requireProxyScorer}}" disabled="{{taskType === 'exam'}}" bind:change="onToggleProxy" />
+    </view>
+  </view>
+
+  <!-- 动态计分/换算标准 (PostgreSQL JSONField) -->
+  <view class="card">
+    <view class="section-header">
+      <text class="section-title">计分与换算标准</text>
+    </view>
+    <t-radio-group value="{{ruleMode}}" bind:change="onRuleModeChange">
+      <t-radio value="none" label="不换算（仅记原始环数）" />
+      <t-radio value="threshold_table" label="分段对照表（如 ≥270环=100分）" />
+      <t-radio value="linear" label="按满分基准环数线性折算（百分制）" />
+    </t-radio-group>
+
+    <view wx:if="{{ruleMode === 'linear'}}" class="rule-panel">
+      <t-input
+        label="满分环数"
+        type="number"
+        placeholder="如：300"
+        value="{{targetFullRing}}"
+        bind:change="onTargetFullRingChange"
+      />
+      <text class="rule-hint">折算公式：min(100, 总环数 ÷ 满分环数 × 100)，≥60 为及格。</text>
+    </view>
+
+    <view wx:if="{{ruleMode === 'threshold_table'}}" class="rule-panel">
+      <view class="th-head">
+        <text class="th-col">最低环数</text>
+        <text class="th-col">对应分数</text>
+        <text class="th-col">等级标签</text>
+        <text class="th-op">操作</text>
+      </view>
+      <view wx:for="{{thresholds}}" wx:key="index" class="th-row">
+        <input
+          class="th-input"
+          type="number"
+          value="{{item.min_ring}}"
+          data-idx="{{index}}"
+          data-field="min_ring"
+          bindinput="onThresholdFieldInput"
+        />
+        <input
+          class="th-input"
+          type="digit"
+          value="{{item.grade}}"
+          data-idx="{{index}}"
+          data-field="grade"
+          bindinput="onThresholdFieldInput"
+        />
+        <input
+          class="th-input"
+          value="{{item.label}}"
+          data-idx="{{index}}"
+          data-field="label"
+          bindinput="onThresholdFieldInput"
+        />
+        <text class="th-del" data-idx="{{index}}" bindtap="onRemoveThreshold">删</text>
+      </view>
+      <view class="add-th-btn" bindtap="onAddThreshold">+ 添加一个分档</view>
+    </view>
+  </view>
+
+  <t-button theme="primary" size="large" block loading="{{submitting}}" bind:tap="onSubmit">
+    立即发布{{taskType === 'exam' ? '考试任务' : '课堂任务'}}
+  </t-button>
+</view>

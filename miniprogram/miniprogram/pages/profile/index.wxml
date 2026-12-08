@@ -1,0 +1,216 @@
+<view class="page-container">
+  <!-- 注销完成后的独立已注销态（避免立即静默重建账号） -->
+  <view wx:if="{{accountDeleted}}" class="card deleted-state-card">
+    <view class="deleted-icon">✓</view>
+    <text class="deleted-title">账户已永久注销</text>
+    <text class="deleted-desc">
+      您的账号及所有关联数据已从服务器永久清除。您可以退出小程序，或点击下方按钮以全新身份重新微信登录。
+    </text>
+    <t-button theme="primary" size="large" block bind:tap="onReloginAfterDelete">
+      重新微信登录
+    </t-button>
+  </view>
+
+  <block wx:else>
+    <!-- 顶部身份与微信/自定义头像区 -->
+    <view class="profile-hero" wx:if="{{user}}">
+      <button
+        class="avatar-btn"
+        open-type="chooseAvatar"
+        bind:chooseavatar="onChooseAvatar"
+      >
+        <image
+          wx:if="{{avatarUrl}}"
+          class="avatar-img"
+          src="{{avatarUrl}}"
+          mode="aspectFill"
+        />
+        <view wx:else class="avatar-circle">
+          {{user.social_name ? user.social_name[0] : '箭'}}
+        </view>
+        <view class="avatar-badge">{{uploadingAvatar ? '上传中' : '换头像'}}</view>
+      </button>
+
+      <view class="hero-right">
+        <view class="flex-row gap-12">
+          <text class="hero-name">{{user.social_name || user.display_name}}</text>
+          <t-tag size="small" theme="{{user.role === 'teacher' ? 'warning' : 'primary'}}" variant="dark">
+            {{user.role === 'teacher' ? '教师' : '学生'}}
+          </t-tag>
+        </view>
+        <text class="hero-id">
+          教务实名：{{user.real_name || '未填写'}}{{user.student_no ? ' · ' + user.student_no : ''}}
+        </text>
+        <text class="hero-counts">
+          {{user.role === 'teacher' ? '管理 ' + user.managed_class_count + ' 个班级' : '已加入 ' + user.joined_class_count + ' 个班级'}}
+        </text>
+      </view>
+    </view>
+
+    <!-- 个人展示设置（支持微信获取或自定义） -->
+    <view class="card form-card">
+      <view class="section-box-head">
+        <text class="form-title">个人头像与昵称</text>
+        <text class="form-tag-hint">支持微信一键获取或自定义</text>
+      </view>
+
+      <view class="avatar-action-row">
+        <button
+          class="wx-pick-btn"
+          open-type="chooseAvatar"
+          bind:chooseavatar="onChooseAvatar"
+        >
+          使用微信头像 / 拍照
+        </button>
+        <view class="album-pick-btn" bindtap="onChooseAlbumAvatar">相册自选</view>
+        <view wx:if="{{avatarUrl}}" class="reset-pick-btn" bindtap="onResetAvatar">恢复默认</view>
+      </view>
+
+      <view class="native-field-row">
+        <text class="native-label">个性昵称</text>
+        <input
+          class="native-input"
+          type="nickname"
+          value="{{nickname}}"
+          maxlength="32"
+          placeholder="点击可选用微信昵称，或自由输入"
+          bindinput="onNicknameInput"
+          bindblur="onNicknameBlur"
+        />
+      </view>
+      <view class="field-helper">
+        聚焦输入框时，键盘上方会弹出「用微信昵称」快捷填充；也可输入任意自定义昵称，用于首页和个人中心展示。
+      </view>
+    </view>
+
+    <!-- 教务实名档案（教师端统一看此项） -->
+    <view class="card form-card">
+      <view class="section-box-head">
+        <text class="form-title">教务实名档案</text>
+        <text class="form-tag-official">教师端显示此信息</text>
+      </view>
+      <t-input
+        label="真实姓名"
+        placeholder="请输入真实姓名"
+        value="{{realName}}"
+        bind:change="onRealNameChange"
+      />
+      <t-input
+        label="学号/工号"
+        placeholder="请输入学号或教工号"
+        value="{{studentNo}}"
+        bind:change="onStudentNoChange"
+      />
+      <view class="field-helper">
+        教师端在班级花名册、成绩排名、代记核验与导出 Excel 成绩单中均统一显示您的真实姓名与学号，不受个性昵称影响。
+      </view>
+
+      <view class="save-btn-wrap">
+        <t-button theme="primary" size="medium" block loading="{{saving}}" bind:tap="onSaveProfile">
+          保存全部资料
+        </t-button>
+      </view>
+    </view>
+
+    <!-- 权限与快捷入口 -->
+    <view class="card-flush">
+      <t-cell-group>
+        <t-cell
+          wx:if="{{user && user.role === 'teacher'}}"
+          title="创建新班级"
+          arrow
+          hover
+          bind:tap="onGoCreateClass"
+        />
+        <t-cell
+          title="使用邀请码加入班级"
+          arrow
+          hover
+          bind:tap="onGoJoinClass"
+        />
+        <t-cell
+          title="同步最新角色权限"
+          note="{{refreshing ? '同步中...' : '刷新'}}"
+          arrow
+          hover
+          bordered="{{false}}"
+          bind:tap="onRefreshRole"
+        />
+      </t-cell-group>
+    </view>
+
+    <view class="role-note">
+      说明：教师角色不开放小程序自主注册，如需开通教师权限请联系管理员在 Django Admin 后台为您授予后点击上方「同步最新角色权限」。
+    </view>
+
+    <!-- 危险操作区：永久注销账户 -->
+    <view class="card danger-zone" wx:if="{{user}}">
+      <view class="danger-zone-head">
+        <text class="danger-zone-title">危险区域 · 账户注销</text>
+      </view>
+      <text class="danger-zone-desc">
+        {{user.role === 'teacher'
+          ? '注销教师账户将永久销毁您的账号、个人训练记录，以及您创建的全部班级、课堂任务/考试和所有学生的关联成绩，操作不可逆。'
+          : '注销账户将永久销毁您的账号、个人资料及全部个人射箭记录，操作不可逆。'}}
+      </text>
+      <t-button theme="danger" variant="outline" size="medium" block bind:tap="onOpenCancelPopup">
+        永久注销当前账户
+      </t-button>
+    </view>
+  </block>
+
+  <!-- 第一重红字高危确认弹窗（需输入「确认注销」后再进入第二重终极确认） -->
+  <t-popup
+    visible="{{cancelPopupVisible}}"
+    placement="center"
+    bind:visible-change="onCancelPopupVisibleChange"
+  >
+    <view class="cancel-dialog">
+      <view class="cancel-alert-banner">
+        <text class="cancel-alert-title">⚠ 高危操作：永久注销账户</text>
+      </view>
+
+      <view class="cancel-warning-box">
+        <text class="cancel-red-lead">注销后所有数据将被永久物理删除且无法找回：</text>
+        <text class="cancel-red-item">• 删除当前账号、头像、昵称与实名档案；</text>
+        <text class="cancel-red-item">• 删除您全部历史自由训练与个人射箭记录；</text>
+        <text wx:if="{{user && user.role === 'teacher'}}" class="cancel-red-item cancel-red-strong">
+          • 【教师高危警告】将一并永久删除您名下全部 {{user.managed_class_count}} 个班级、所有已发布的课堂任务与考试，以及这些任务下全部学生的成绩记录！
+        </text>
+        <text wx:else class="cancel-red-item">
+          • 退出全部已加入班级并清除您的班级任务与考试成绩。
+        </text>
+      </view>
+
+      <view class="cancel-input-block">
+        <text class="cancel-input-label">请在下方输入红色字样「<text class="cancel-keyword">确认注销</text>」以继续：</text>
+        <input
+          class="cancel-confirm-input"
+          value="{{cancelConfirmInput}}"
+          placeholder="请输入：确认注销"
+          bindinput="onCancelInput"
+        />
+      </view>
+
+      <view class="cancel-dialog-actions">
+        <view class="dialog-btn-col">
+          <t-button theme="default" size="medium" block bind:tap="onCloseCancelPopup">
+            取消返回
+          </t-button>
+        </view>
+        <view class="dialog-btn-col">
+          <t-button
+            theme="danger"
+            size="medium"
+            block
+            disabled="{{!cancelPhraseReady}}"
+            loading="{{cancelling}}"
+            bind:tap="onProceedFinalCancel"
+          >
+            下一步（二次确认）
+          </t-button>
+        </view>
+      </view>
+    </view>
+  </t-popup>
+</view>

@@ -1,0 +1,35 @@
+<view class="page-container">
+  <view class="card form-card">
+    <t-input
+      label="班级名称"
+      placeholder="如：2026秋 射箭基础(1)班"
+      value="{{name}}"
+      bind:change="onNameChange"
+    />
+    <t-input
+      label="学期标识"
+      placeholder="如：2026-2027-1（选填）"
+      value="{{semester}}"
+      bind:change="onSemesterChange"
+    />
+    <view class="textarea-block">
+      <text class="field-label">班级简介（选填）</text>
+      <t-textarea
+        placeholder="可填写上课时间、场地与考核说明"
+        value="{{description}}"
+        maxlength="{{200}}"
+        indicator
+        bordered
+        bind:change="onDescChange"
+      />
+    </view>
+  </view>
+
+  <view class="tip-box">
+    创建后系统将自动生成 6 位唯一班级邀请码，学生输入邀请码、姓名和学号即可入班。
+  </view>
+
+  <t-button theme="primary" size="large" block loading="{{submitting}}" bind:tap="onSubmit">
+    创建班级并生成邀请码
+  </t-button>
+</view>

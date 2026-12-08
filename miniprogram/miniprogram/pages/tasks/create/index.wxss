@@ -1,0 +1,102 @@
+.form-card {
+  padding: 12rpx 0 24rpx;
+}
+
+.textarea-block {
+  padding: 20rpx 32rpx 0;
+}
+
+.field-label {
+  display: block;
+  font-size: 26rpx;
+  color: #475569;
+  margin-bottom: 12rpx;
+}
+
+.stepper-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 18rpx 0;
+  border-bottom: 1rpx solid #F1F5F9;
+}
+
+.stepper-row:last-child {
+  border-bottom: none;
+}
+
+.row-label {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 500;
+  color: #0F172A;
+}
+
+.row-sub {
+  display: block;
+  font-size: 22rpx;
+  color: #64748B;
+  margin-top: 4rpx;
+}
+
+.rule-panel {
+  margin-top: 20rpx;
+  padding-top: 20rpx;
+  border-top: 2rpx solid #F1F5F9;
+}
+
+.rule-hint {
+  display: block;
+  font-size: 22rpx;
+  color: #64748B;
+  padding: 12rpx 24rpx 0;
+}
+
+.th-head,
+.th-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.2fr 64rpx;
+  gap: 12rpx;
+  align-items: center;
+}
+
+.th-head {
+  font-size: 22rpx;
+  color: #64748B;
+  margin-bottom: 12rpx;
+  text-align: center;
+}
+
+.th-row {
+  margin-bottom: 12rpx;
+}
+
+.th-input {
+  width: 100%;
+  box-sizing: border-box;
+  background: #F8FAFC;
+  border: 2rpx solid #E2E8F0;
+  border-radius: 10rpx;
+  height: 64rpx;
+  padding: 0 12rpx;
+  text-align: center;
+  font-size: 26rpx;
+}
+
+.th-del {
+  text-align: center;
+  color: #DC2626;
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
+.add-th-btn {
+  margin-top: 16rpx;
+  text-align: center;
+  padding: 16rpx;
+  border-radius: 12rpx;
+  border: 2rpx dashed #CBD5E1;
+  color: #16324F;
+  font-size: 26rpx;
+  font-weight: 600;
+}
