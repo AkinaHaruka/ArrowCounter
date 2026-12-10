@@ -2,13 +2,17 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
+  ArrowRightLeft,
+  CheckSquare,
   ChevronRight,
   Copy,
   Download,
   FileSpreadsheet,
   KeyRound,
+  Pencil,
   Plus,
   ShieldCheck,
+  Square,
   Trash2,
   Upload,
   UserMinus,
@@ -23,6 +27,8 @@ import { Input, Textarea } from '@/components/ui/input';
 import { SegmentedTabs } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import {
+  batchRemoveClassMembers,
+  batchResetStudentPasswords,
   disbandClass,
   downloadRosterTemplate,
   getClassDetail,
@@ -31,6 +37,8 @@ import {
   listClassMembers,
   removeClassMember,
   resetStudentPassword,
+  transferClass,
+  updateClass,
 } from '@/services/classes';
 import { listTasks } from '@/services/tasks';
 import type {
@@ -68,6 +76,21 @@ export function ClassDetailPage() {
   const [disbandOpen, setDisbandOpen] = useState(false);
   const [disbandConfirmName, setDisbandConfirmName] = useState('');
   const [disbanding, setDisbanding] = useState(false);
+
+  // Edit / transfer class dialog
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<'edit' | 'transfer'>('edit');
+  const [editName, setEditName] = useState('');
+  const [editSemester, setEditSemester] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [savingClass, setSavingClass] = useState(false);
+  const [transferUsername, setTransferUsername] = useState('');
+  const [transferring, setTransferring] = useState(false);
+
+  // Multi-select batch student management
+  const [batchMode, setBatchMode] = useState(false);
+  const [selectedStudentIds, setSelectedStudentIds] = useState<number[]>([]);
+  const [batchWorking, setBatchWorking] = useState(false);
 
   const loadAll = useCallback(async () => {
     if (!classId) return;
@@ -178,6 +201,112 @@ export function ClassDetailPage() {
     }
   };
 
+  const openClassSettings = (tab: 'edit' | 'transfer' = 'edit') => {
+    if (!cls) return;
+    setEditName(cls.name);
+    setEditSemester(cls.semester || '');
+    setEditDescription(cls.description || '');
+    setTransferUsername('');
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  };
+
+  const handleSaveClassInfo = async () => {
+    if (!cls || savingClass) return;
+    const trimmedName = editName.trim();
+    if (!trimmedName) {
+      toast.error('班级名称不能为空');
+      return;
+    }
+    setSavingClass(true);
+    try {
+      const updated = await updateClass(cls.id, {
+        name: trimmedName,
+        semester: editSemester.trim(),
+        description: editDescription.trim(),
+      });
+      setCls(updated);
+      setSettingsOpen(false);
+      toast.success('班级信息已更新');
+    } finally {
+      setSavingClass(false);
+    }
+  };
+
+  const handleTransferClass = async () => {
+    if (!cls || transferring) return;
+    const target = transferUsername.trim();
+    if (!target) {
+      toast.error('请输入受让教师的用户名或工号');
+      return;
+    }
+    const confirmed = window.confirm(
+      `确定将班级「${cls.name}」转让给教师「${target}」吗？\n转让完成后，你将不再可见和管理该班级。`
+    );
+    if (!confirmed) return;
+    setTransferring(true);
+    try {
+      const res = await transferClass(cls.id, target);
+      setSettingsOpen(false);
+      toast.success(res.detail || '班级转让成功');
+      navigate('/classes', { replace: true });
+    } finally {
+      setTransferring(false);
+    }
+  };
+
+  const toggleSelectStudent = (studentId: number) => {
+    setSelectedStudentIds((prev) =>
+      prev.includes(studentId) ? prev.filter((id) => id !== studentId) : [...prev, studentId]
+    );
+  };
+
+  const allSelected = members.length > 0 && selectedStudentIds.length === members.length;
+
+  const toggleSelectAll = () => {
+    if (allSelected) {
+      setSelectedStudentIds([]);
+    } else {
+      setSelectedStudentIds(members.map((m) => m.student_id));
+    }
+  };
+
+  const handleBatchRemove = async () => {
+    if (selectedStudentIds.length === 0 || batchWorking) return;
+    const confirmed = window.confirm(
+      `确定将选中的 ${selectedStudentIds.length} 名学生移出本班级吗？（其历史成绩记录将予以保留）`
+    );
+    if (!confirmed) return;
+    setBatchWorking(true);
+    try {
+      const res = await batchRemoveClassMembers(classId, selectedStudentIds);
+      toast.success(res.detail || `已移出 ${res.removed_count} 名学生`);
+      setSelectedStudentIds([]);
+      setBatchMode(false);
+      await loadAll();
+    } finally {
+      setBatchWorking(false);
+    }
+  };
+
+  const handleBatchResetPasswords = async () => {
+    if (selectedStudentIds.length === 0 || batchWorking) return;
+    const confirmed = window.confirm(
+      `确定批量重置选中的 ${selectedStudentIds.length} 名学生的登录密码，并导出新密码 Excel 吗？旧密码将立即失效。`
+    );
+    if (!confirmed) return;
+    setBatchWorking(true);
+    try {
+      const res = await batchResetStudentPasswords(classId, selectedStudentIds);
+      toast.success(`已为 ${res.count} 名学生重置密码，新密码表（${res.filename}）已开始下载`);
+      setSelectedStudentIds([]);
+      setBatchMode(false);
+      await loadAll();
+    } finally {
+      setBatchWorking(false);
+    }
+  };
+
   if (loading || !cls) {
     return (
       <MobileFrame>
@@ -202,19 +331,39 @@ export function ClassDetailPage() {
         )}
 
         {cls.is_owner && (
-          <div className="mt-4 grid grid-cols-2 gap-2.5">
-            <Button variant="gold" size="sm" onClick={() => navigate(`/tasks/create/${cls.id}`)}>
-              <Plus className="h-4 w-4" />
-              发布任务 / 考试
-            </Button>
-            <Button
-              size="sm"
-              className="bg-white/15 text-white hover:bg-white/25"
-              onClick={() => setImportOpen(true)}
-            >
-              <Upload className="h-4 w-4" />
-              批量导入学生
-            </Button>
+          <div className="mt-4 space-y-2">
+            <div className="grid grid-cols-2 gap-2.5">
+              <Button variant="gold" size="sm" onClick={() => navigate(`/tasks/create/${cls.id}`)}>
+                <Plus className="h-4 w-4" />
+                发布任务 / 考试
+              </Button>
+              <Button
+                size="sm"
+                className="bg-white/15 text-white hover:bg-white/25"
+                onClick={() => setImportOpen(true)}
+              >
+                <Upload className="h-4 w-4" />
+                批量导入学生
+              </Button>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <Button
+                size="sm"
+                className="bg-white/10 text-white hover:bg-white/20"
+                onClick={() => openClassSettings('edit')}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                编辑班级信息
+              </Button>
+              <Button
+                size="sm"
+                className="bg-white/10 text-white hover:bg-white/20"
+                onClick={() => openClassSettings('transfer')}
+              >
+                <ArrowRightLeft className="h-3.5 w-3.5" />
+                转让给其他教师
+              </Button>
+            </div>
           </div>
         )}
       </section>
@@ -288,20 +437,79 @@ export function ClassDetailPage() {
           </div>
         )}
 
-        {/* Tab 2: 班级花名册（教师端严格展示真实姓名与学号 + 重置密码） */}
+        {/* Tab 2: 班级花名册（教师端严格展示真实姓名与学号 + 批量管理/重置密码） */}
         {activeTab === 'members' && (
           <div className="space-y-3">
             {cls.is_owner && (
-              <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-4 py-3">
-                <div className="text-xs text-slate-600">
-                  <p className="font-bold text-slate-900">批量导入学生名单</p>
-                  <p className="mt-0.5 text-slate-500">自动生成随机初始密码并导出 Excel</p>
+              <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3">
+                <div className="min-w-0 text-xs text-slate-600">
+                  <p className="font-bold text-slate-900">花名册管理</p>
+                  <p className="mt-0.5 text-slate-500">支持导入名单与多选批量处理</p>
                 </div>
-                <Button size="sm" onClick={() => setImportOpen(true)}>
-                  <FileSpreadsheet className="h-4 w-4" />
-                  导入名单
-                </Button>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {members.length > 0 && (
+                    <Button
+                      variant={batchMode ? 'secondary' : 'outline'}
+                      size="sm"
+                      onClick={() => {
+                        setBatchMode((prev) => !prev);
+                        setSelectedStudentIds([]);
+                      }}
+                    >
+                      <CheckSquare className="h-3.5 w-3.5" />
+                      {batchMode ? '退出多选' : '批量管理'}
+                    </Button>
+                  )}
+                  <Button size="sm" onClick={() => setImportOpen(true)}>
+                    <FileSpreadsheet className="h-4 w-4" />
+                    导入
+                  </Button>
+                </div>
               </div>
+            )}
+
+            {cls.is_owner && batchMode && members.length > 0 && (
+              <Card className="space-y-2.5 border-[#16324F]/20 bg-slate-50/90 p-3.5">
+                <div className="flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={toggleSelectAll}
+                    className="flex items-center gap-2 text-xs font-bold text-[#16324F] cursor-pointer"
+                  >
+                    {allSelected ? (
+                      <CheckSquare className="h-4 w-4 text-[#16324F]" />
+                    ) : (
+                      <Square className="h-4 w-4 text-slate-400" />
+                    )}
+                    {allSelected ? '取消全选' : '全选本班学生'}
+                  </button>
+                  <span className="text-xs font-semibold text-slate-600 tabular-nums">
+                    已选 {selectedStudentIds.length} / {members.length} 人
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    size="sm"
+                    disabled={selectedStudentIds.length === 0 || batchWorking}
+                    onClick={handleBatchResetPasswords}
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    {batchWorking ? '处理中...' : '批量重置并导出'}
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    disabled={selectedStudentIds.length === 0 || batchWorking}
+                    onClick={handleBatchRemove}
+                  >
+                    <UserMinus className="h-3.5 w-3.5" />
+                    批量移出班级
+                  </Button>
+                </div>
+
+                <WeChatDownloadHint />
+              </Card>
             )}
 
             {members.length === 0 ? (
@@ -310,50 +518,73 @@ export function ClassDetailPage() {
               </Card>
             ) : (
               <Card className="divide-y divide-slate-100 p-0">
-                {members.map((m) => (
-                  <div
-                    key={m.student_id}
-                    className="flex items-center justify-between gap-2 px-4 py-3"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate text-sm font-bold text-slate-900">
-                          {m.real_name || '未填姓名'}
-                        </span>
-                        {cls.is_owner && m.must_change_password && (
-                          <Badge variant="gold" className="text-[10px]">
-                            未改初密
-                          </Badge>
+                {members.map((m) => {
+                  const isSelected = selectedStudentIds.includes(m.student_id);
+                  return (
+                    <div
+                      key={m.student_id}
+                      onClick={() => {
+                        if (cls.is_owner && batchMode) {
+                          toggleSelectStudent(m.student_id);
+                        }
+                      }}
+                      className={cn(
+                        'flex items-center justify-between gap-2 px-4 py-3 transition-colors',
+                        cls.is_owner && batchMode && 'cursor-pointer',
+                        cls.is_owner && batchMode && isSelected && 'bg-[#16324F]/5'
+                      )}
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        {cls.is_owner && batchMode && (
+                          <span className="shrink-0">
+                            {isSelected ? (
+                              <CheckSquare className="h-4 w-4 text-[#16324F]" />
+                            ) : (
+                              <Square className="h-4 w-4 text-slate-300" />
+                            )}
+                          </span>
                         )}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-sm font-bold text-slate-900">
+                              {m.real_name || '未填姓名'}
+                            </span>
+                            {cls.is_owner && m.must_change_password && (
+                              <Badge variant="gold" className="text-[10px]">
+                                未改初密
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+                            学号：{m.student_no || '-'} · 已完成 {m.completed_tasks_count} 项任务
+                          </p>
+                        </div>
                       </div>
-                      <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
-                        学号：{m.student_no || '-'} · 已完成 {m.completed_tasks_count} 项任务
-                      </p>
-                    </div>
 
-                    {cls.is_owner && (
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={resettingId === m.student_id}
-                          onClick={() => handleResetPassword(m)}
-                        >
-                          <KeyRound className="h-3.5 w-3.5" />
-                          重置密码
-                        </Button>
-                        <button
-                          type="button"
-                          title="移出班级"
-                          onClick={() => handleRemoveMember(m)}
-                          className="flex h-9 w-9 items-center justify-center rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer"
-                        >
-                          <UserMinus className="h-4 w-4" />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ))}
+                      {cls.is_owner && !batchMode && (
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={resettingId === m.student_id}
+                            onClick={() => handleResetPassword(m)}
+                          >
+                            <KeyRound className="h-3.5 w-3.5" />
+                            重置密码
+                          </Button>
+                          <button
+                            type="button"
+                            title="移出班级"
+                            onClick={() => handleRemoveMember(m)}
+                            className="flex h-9 w-9 items-center justify-center rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer"
+                          >
+                            <UserMinus className="h-4 w-4" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </Card>
             )}
           </div>
@@ -536,6 +767,97 @@ export function ClassDetailPage() {
           </div>
         )}
       </Dialog>
+      {/* 编辑 / 转让班级弹窗 */}
+      <Dialog
+        open={settingsOpen}
+        onClose={() => !savingClass && !transferring && setSettingsOpen(false)}
+        title="班级设置与转让"
+      >
+        <div className="space-y-4">
+          <SegmentedTabs
+            value={settingsTab}
+            onChange={setSettingsTab}
+            options={[
+              { value: 'edit', label: '编辑班级信息' },
+              { value: 'transfer', label: '转让给其他教师' },
+            ]}
+          />
+
+          {settingsTab === 'edit' ? (
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-700">班级名称</label>
+                <Input
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  placeholder="例如：2026春 周三射箭基础1班"
+                  disabled={savingClass}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-700">学期（可选）</label>
+                <Input
+                  value={editSemester}
+                  onChange={(e) => setEditSemester(e.target.value)}
+                  placeholder="例如：2026春"
+                  disabled={savingClass}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-700">班级说明（可选）</label>
+                <Textarea
+                  rows={3}
+                  value={editDescription}
+                  onChange={(e) => setEditDescription(e.target.value)}
+                  placeholder="填写上课地点、器材要求或考核说明"
+                  disabled={savingClass}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <Button variant="secondary" disabled={savingClass} onClick={() => setSettingsOpen(false)}>
+                  取消
+                </Button>
+                <Button disabled={savingClass} onClick={handleSaveClassInfo}>
+                  {savingClass ? '保存中...' : '保存修改'}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3.5">
+              <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-amber-800">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                <p className="text-xs leading-relaxed">
+                  受让账号必须为<strong>教师角色（teacher）</strong>。转让完成后，该班级及名下全部任务、花名册和成绩管理权将立即移交给对方，你将不再在前端看到该班级。
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-700">
+                  受让教师用户名（或工号）
+                </label>
+                <Input
+                  value={transferUsername}
+                  onChange={(e) => setTransferUsername(e.target.value)}
+                  placeholder="输入目标教师登录账号"
+                  disabled={transferring}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <Button variant="secondary" disabled={transferring} onClick={() => setSettingsOpen(false)}>
+                  取消
+                </Button>
+                <Button
+                  variant="destructive"
+                  disabled={transferring || !transferUsername.trim()}
+                  onClick={handleTransferClass}
+                >
+                  {transferring ? '转让中...' : '确认转让班级'}
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      </Dialog>
+
       {/* 解散班级危险确认弹窗 */}
       <Dialog
         open={disbandOpen}

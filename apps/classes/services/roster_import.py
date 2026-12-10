@@ -386,3 +386,49 @@ def build_roster_template_excel_response() -> HttpResponse:
     response["Content-Length"] = str(len(content))
     response["Cache-Control"] = "no-store"
     return response
+
+
+def build_batch_reset_passwords_excel_response(
+    archery_class: ArcheryClass,
+    reset_rows: list[dict],
+) -> HttpResponse:
+    """Stream one-time batch reset password workbook (.xlsx) for selected class members."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "重置密码表"
+    ws.append(["序号", "学号（登录账号）", "姓名", "新初始密码", "说明"])
+
+    for idx, item in enumerate(reset_rows, start=1):
+        ws.append(
+            [
+                idx,
+                item["student_no"],
+                item["real_name"],
+                item["new_password"],
+                "已重置密码，首次登录后需强制修改",
+            ]
+        )
+        ws.cell(row=idx + 1, column=2).number_format = "@"
+
+    _apply_sheet_styling(ws, pwd_col_idx=4)
+
+    buffer = BytesIO()
+    wb.save(buffer)
+    content = buffer.getvalue()
+
+    class_part = _sanitize_filename(archery_class.name)
+    date_part = timezone.localtime(timezone.now()).strftime("%Y%m%d_%H%M")
+    filename = f"{class_part}_批量重置密码_{date_part}.xlsx"
+    encoded_filename = quote(filename)
+
+    response = HttpResponse(
+        content,
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response["Content-Disposition"] = (
+        f"attachment; filename=\"reset_passwords.xlsx\"; filename*=UTF-8''{encoded_filename}"
+    )
+    response["Content-Length"] = str(len(content))
+    response["Cache-Control"] = "no-store"
+    response["X-Reset-Count"] = str(len(reset_rows))
+    return response

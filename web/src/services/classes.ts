@@ -29,6 +29,34 @@ export function createClass(payload: {
   });
 }
 
+export function updateClass(
+  classId: number,
+  payload: {
+    name?: string;
+    semester?: string;
+    description?: string;
+  }
+): Promise<ArcheryClass> {
+  return apiRequest<ArcheryClass>(`/classes/${classId}/`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export function transferClass(
+  classId: number,
+  teacher_username: string
+): Promise<{
+  detail: string;
+  class_id: number;
+  new_teacher: { id: number; username: string; display_name: string };
+}> {
+  return apiRequest(`/classes/${classId}/transfer/`, {
+    method: 'POST',
+    body: { teacher_username },
+  });
+}
+
 export function disbandClass(classId: number): Promise<{
   detail: string;
   deleted_tasks: number;
@@ -63,6 +91,34 @@ export function resetStudentPassword(
     `/classes/${classId}/members/${studentId}/reset-password/`,
     { method: 'POST' }
   );
+}
+
+export function batchRemoveClassMembers(
+  classId: number,
+  student_ids: number[]
+): Promise<{ detail: string; removed_count: number }> {
+  return apiRequest(`/classes/${classId}/members/batch-remove/`, {
+    method: 'POST',
+    body: { student_ids },
+  });
+}
+
+export async function batchResetStudentPasswords(
+  classId: number,
+  student_ids: number[]
+): Promise<{ filename: string; count: number }> {
+  const { filename, headers } = await apiDownloadFile(
+    `/classes/${classId}/members/batch-reset-password/`,
+    {
+      method: 'POST',
+      body: { student_ids },
+      fallbackFilename: `class_${classId}_批量重置密码.xlsx`,
+    }
+  );
+  return {
+    filename,
+    count: Number(headers.get('X-Reset-Count') || student_ids.length),
+  };
 }
 
 export function downloadRosterTemplate(): Promise<{ filename: string; headers: Headers }> {

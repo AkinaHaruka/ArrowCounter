@@ -56,12 +56,11 @@ class ScoringSessionViewSet(
             "archery_class__teacher",
         )
 
-        if not user.is_superuser:
-            qs = qs.filter(
-                Q(archer=user)
-                | Q(scorer=user)
-                | Q(archery_class__teacher=user)
-            ).distinct()
+        qs = qs.filter(
+            Q(archer=user)
+            | Q(scorer=user)
+            | Q(archery_class__teacher=user)
+        ).distinct()
 
         scope = self.request.query_params.get("scope")
         if scope == "archer":

@@ -45,7 +45,7 @@ class ArcheryClassSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
         if not request or not request.user.is_authenticated:
             return False
-        return obj.teacher_id == request.user.id or request.user.is_superuser
+        return obj.teacher_id == request.user.id
 
 
 class ArcheryClassCreateUpdateSerializer(serializers.ModelSerializer):
@@ -214,7 +214,7 @@ class ArcheryTaskDetailSerializer(ArcheryTaskListSerializer):
         request = self.context.get("request")
         if not request or not request.user.is_authenticated:
             return False
-        return obj.archery_class.teacher_id == request.user.id or request.user.is_superuser
+        return obj.archery_class.teacher_id == request.user.id
 
     def get_my_attempts_count(self, obj: ArcheryTask) -> int:
         request = self.context.get("request")

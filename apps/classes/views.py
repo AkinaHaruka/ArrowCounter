@@ -25,6 +25,7 @@ from .serializers import (
     ClassMemberSerializer,
 )
 from .services.roster_import import (
+    build_batch_reset_passwords_excel_response,
     build_initial_passwords_excel_response,
     build_roster_template_excel_response,
     import_students_into_class,
@@ -35,7 +36,7 @@ EXPORT_SIGNER_SALT = "arrow.task.excel.export"
 
 
 def _user_can_access_class(user, archery_class: ArcheryClass) -> bool:
-    if user.is_superuser or archery_class.teacher_id == user.id:
+    if archery_class.teacher_id == user.id:
         return True
     return ClassMembership.objects.filter(
         archery_class=archery_class,
@@ -56,9 +57,12 @@ class ArcheryClassViewSet(viewsets.ModelViewSet):
             "partial_update",
             "update",
             "destroy",
+            "transfer",
             "import_students",
             "remove_member",
             "reset_member_password",
+            "batch_remove_members",
+            "batch_reset_passwords",
         ):
             return [permissions.IsAuthenticated(), IsPasswordChanged(), IsClassTeacher()]
         return [permissions.IsAuthenticated(), IsPasswordChanged()]
@@ -79,11 +83,10 @@ class ArcheryClassViewSet(viewsets.ModelViewSet):
                 distinct=True,
             ),
         )
-        if not user.is_superuser:
-            base_qs = base_qs.filter(
-                Q(teacher=user)
-                | Q(memberships__student=user, memberships__status=ClassMembership.Status.ACTIVE)
-            ).distinct()
+        base_qs = base_qs.filter(
+            Q(teacher=user)
+            | Q(memberships__student=user, memberships__status=ClassMembership.Status.ACTIVE)
+        ).distinct()
 
         is_active_param = self.request.query_params.get("is_active")
         if is_active_param is not None:
@@ -137,6 +140,47 @@ class ArcheryClassViewSet(viewsets.ModelViewSet):
                 "deleted_tasks": deleted_tasks,
                 "deleted_sessions": deleted_sessions,
                 "removed_members": removed_members,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    @action(detail=True, methods=["post"], url_path="transfer")
+    @transaction.atomic
+    def transfer(self, request, pk=None):
+        """Transfer class ownership to another teacher (strictly verifies target role == teacher)."""
+        archery_class = self.get_object()
+        raw_username = str(request.data.get("teacher_username") or "").strip()
+        if not raw_username:
+            raise BusinessError("请输入受让教师的用户名或工号。", code="missing_teacher_username", status_code=400)
+
+        target_user = (
+            User.objects.filter(
+                Q(username=raw_username) | Q(student_no=raw_username),
+                is_active=True,
+            )
+            .first()
+        )
+        if not target_user:
+            raise BusinessError("未找到该账号，请检查用户名是否输入正确。", code="target_user_not_found", status_code=404)
+
+        if target_user.role != User.Role.TEACHER:
+            raise BusinessError("目标账号不是教师角色（role 必须为 teacher），无法转让班级。", code="target_not_teacher", status_code=400)
+
+        if target_user.id == archery_class.teacher_id:
+            raise BusinessError("该教师已是当前班级的授课教师，无需重复转让。", code="same_teacher", status_code=400)
+
+        archery_class.teacher = target_user
+        archery_class.save(update_fields=["teacher", "updated_at"])
+
+        return Response(
+            {
+                "detail": f"班级已成功转让给教师「{target_user.display_name}（{target_user.username}）」。",
+                "class_id": archery_class.id,
+                "new_teacher": {
+                    "id": target_user.id,
+                    "username": target_user.username,
+                    "display_name": target_user.display_name,
+                },
             },
             status=status.HTTP_200_OK,
         )
@@ -230,6 +274,80 @@ class ArcheryClassViewSet(viewsets.ModelViewSet):
             status=status.HTTP_200_OK,
         )
 
+    def _parse_student_ids(self, request) -> list[int]:
+        raw_ids = request.data.get("student_ids") if isinstance(request.data, dict) else None
+        if not isinstance(raw_ids, list) or not raw_ids:
+            raise BusinessError("请至少选择一名学生。", code="empty_student_ids", status_code=400)
+        ids: list[int] = []
+        for item in raw_ids:
+            try:
+                val = int(item)
+            except (TypeError, ValueError):
+                raise BusinessError("学生 ID 列表格式无效。", code="invalid_student_ids", status_code=400)
+            if val > 0 and val not in ids:
+                ids.append(val)
+        if not ids:
+            raise BusinessError("请至少选择一名学生。", code="empty_student_ids", status_code=400)
+        return ids
+
+    @action(detail=True, methods=["post"], url_path="members/batch-remove")
+    @transaction.atomic
+    def batch_remove_members(self, request, pk=None):
+        """Batch remove selected active students from this class."""
+        archery_class = self.get_object()
+        student_ids = self._parse_student_ids(request)
+
+        updated = ClassMembership.objects.filter(
+            archery_class=archery_class,
+            student_id__in=student_ids,
+            status=ClassMembership.Status.ACTIVE,
+        ).update(status=ClassMembership.Status.REMOVED)
+
+        if updated == 0:
+            raise BusinessError("未找到可移出的本班活跃学生。", code="no_matching_members", status_code=404)
+
+        return Response(
+            {
+                "detail": f"已将 {updated} 名学生移出本班级。",
+                "removed_count": updated,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    @action(detail=True, methods=["post"], url_path="members/batch-reset-password")
+    @transaction.atomic
+    def batch_reset_passwords(self, request, pk=None):
+        """Batch reset passwords for selected active students and stream a one-time .xlsx workbook."""
+        archery_class = self.get_object()
+        student_ids = self._parse_student_ids(request)
+
+        memberships = list(
+            ClassMembership.objects.filter(
+                archery_class=archery_class,
+                student_id__in=student_ids,
+                status=ClassMembership.Status.ACTIVE,
+            )
+            .select_related("student")
+            .order_by("student__student_no", "joined_at")
+        )
+        if not memberships:
+            raise BusinessError("未找到可重置密码的本班活跃学生。", code="no_matching_members", status_code=404)
+
+        reset_rows: list[dict] = []
+        for membership in memberships:
+            student = membership.student
+            new_password = reset_student_password(student)
+            reset_rows.append(
+                {
+                    "student_id": student.id,
+                    "student_no": student.student_no or student.username,
+                    "real_name": student.real_name or student.display_name,
+                    "new_password": new_password,
+                }
+            )
+
+        return build_batch_reset_passwords_excel_response(archery_class, reset_rows)
+
     @action(detail=True, methods=["get"], url_path="rankings")
     def rankings(self, request, pk=None):
         archery_class = self.get_object()
@@ -271,17 +389,16 @@ class ArcheryTaskViewSet(viewsets.ModelViewSet):
         if self.action == "export" and self.request.query_params.get("download_token"):
             return base_qs
 
-        if not user.is_superuser:
-            base_qs = base_qs.filter(
-                Q(archery_class__teacher=user)
-                | (
-                    Q(
-                        archery_class__memberships__student=user,
-                        archery_class__memberships__status=ClassMembership.Status.ACTIVE,
-                    )
-                    & ~Q(status=ArcheryTask.Status.DRAFT)
+        base_qs = base_qs.filter(
+            Q(archery_class__teacher=user)
+            | (
+                Q(
+                    archery_class__memberships__student=user,
+                    archery_class__memberships__status=ClassMembership.Status.ACTIVE,
                 )
-            ).distinct()
+                & ~Q(status=ArcheryTask.Status.DRAFT)
+            )
+        ).distinct()
 
         class_id = self.request.query_params.get("class_id")
         if class_id and class_id.isdigit():

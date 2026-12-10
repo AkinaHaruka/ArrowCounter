@@ -941,3 +941,93 @@ class ArcherySystemAPITestCase(TestCase):
 
         student_members = stu_a_client.get(f"/api/v1/classes/{cls_id}/members/").data["results"]
         self.assertNotIn("must_change_password", student_members[0])
+
+    def test_class_edit_transfer_and_batch_member_actions(self):
+        teacher2 = User.objects.create_user(
+            username="teacher_recv",
+            password="TeacherRecv@2026",
+            role=User.Role.TEACHER,
+            real_name="周教练",
+            student_no="T009",
+        )
+        t1_client = self._auth_client(self.teacher_tokens["access"])
+        t2_client = self._auth_client(self._login("teacher_recv", "TeacherRecv@2026")["access"])
+        stu_a_client = self._auth_client(self.student_a_tokens["access"])
+
+        cls_id = t1_client.post("/api/v1/classes/", {"name": "原始班级名"}, format="json").data["id"]
+        self._enroll_students(cls_id, [self.student_a, self.student_b])
+
+        # 1. Teacher edits class name, semester, description
+        patch_resp = t1_client.patch(
+            f"/api/v1/classes/{cls_id}/",
+            {"name": "新班级名称", "semester": "2026秋", "description": "周四下午室内靶场"},
+            format="json",
+        )
+        self.assertEqual(patch_resp.status_code, 200)
+        self.assertEqual(patch_resp.data["name"], "新班级名称")
+        self.assertEqual(patch_resp.data["semester"], "2026秋")
+        self.assertEqual(patch_resp.data["description"], "周四下午室内靶场")
+
+        # 2. Batch reset passwords -> streams .xlsx with new passwords & ignores out-of-class students
+        self.assertEqual(
+            stu_a_client.post(
+                f"/api/v1/classes/{cls_id}/members/batch-reset-password/",
+                {"student_ids": [self.student_a.id]},
+                format="json",
+            ).status_code,
+            403,
+        )
+        batch_reset_resp = t1_client.post(
+            f"/api/v1/classes/{cls_id}/members/batch-reset-password/",
+            {"student_ids": [self.student_a.id, self.student_b.id, self.student_c.id]},
+            format="json",
+        )
+        self.assertEqual(batch_reset_resp.status_code, 200)
+        self.assertEqual(batch_reset_resp["X-Reset-Count"], "2")
+        wb = load_workbook(BytesIO(batch_reset_resp.content))
+        rows = list(wb.active.iter_rows(values_only=True))
+        self.assertEqual(len(rows), 3)  # header + 2 enrolled students (student_c ignored)
+        new_pwd_by_sno = {str(r[1]): str(r[3]) for r in rows[1:]}
+        self.assertIn("20260001", new_pwd_by_sno)
+        self.assertIn("20260002", new_pwd_by_sno)
+        self.assertNotIn("20260003", new_pwd_by_sno)
+        self.student_a.refresh_from_db()
+        self.assertTrue(self.student_a.must_change_password)
+        self.assertTrue(self.student_a.check_password(new_pwd_by_sno["20260001"]))
+
+        # 3. Batch remove students from class
+        batch_remove_resp = t1_client.post(
+            f"/api/v1/classes/{cls_id}/members/batch-remove/",
+            {"student_ids": [self.student_a.id, self.student_b.id]},
+            format="json",
+        )
+        self.assertEqual(batch_remove_resp.status_code, 200)
+        self.assertEqual(batch_remove_resp.data["removed_count"], 2)
+        self.assertEqual(t1_client.get(f"/api/v1/classes/{cls_id}/members/").data["count"], 0)
+
+        # 4. Transfer class strictly requires target user role == teacher
+        self.assertEqual(
+            t1_client.post(f"/api/v1/classes/{cls_id}/transfer/", {"teacher_username": "nobody"}, format="json").status_code,
+            404,
+        )
+        self.assertEqual(
+            t1_client.post(f"/api/v1/classes/{cls_id}/transfer/", {"teacher_username": "20260001"}, format="json").status_code,
+            400,
+        )
+        self.assertEqual(
+            t1_client.post(f"/api/v1/classes/{cls_id}/transfer/", {"teacher_username": "teacher01"}, format="json").status_code,
+            400,
+        )
+        transfer_resp = t1_client.post(
+            f"/api/v1/classes/{cls_id}/transfer/",
+            {"teacher_username": "teacher_recv"},
+            format="json",
+        )
+        self.assertEqual(transfer_resp.status_code, 200, transfer_resp.data)
+        self.assertEqual(transfer_resp.data["new_teacher"]["id"], teacher2.id)
+
+        # Original teacher immediately loses access; new teacher owns it
+        self.assertEqual(t1_client.get(f"/api/v1/classes/{cls_id}/").status_code, 404)
+        t2_detail = t2_client.get(f"/api/v1/classes/{cls_id}/")
+        self.assertEqual(t2_detail.status_code, 200)
+        self.assertTrue(t2_detail.data["is_owner"])

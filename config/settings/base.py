@@ -267,6 +267,7 @@ CORS_EXPOSE_HEADERS = [
     "X-Import-Created",
     "X-Import-Existing",
     "X-Import-Skipped",
+    "X-Reset-Count",
 ]
 
 CSRF_TRUSTED_ORIGINS = [
