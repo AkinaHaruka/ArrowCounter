@@ -200,7 +200,9 @@ export function TaskDetailPage() {
                 ? '继续当前进行中的场次'
                 : task.is_exam
                   ? '开启考试（生成代记二维码）'
-                  : '开始任务记分'}
+                  : task.require_proxy_scorer
+                    ? '开始任务（生成代记二维码）'
+                    : '开始任务记分'}
             </Button>
           )}
 
@@ -298,15 +300,17 @@ export function TaskDetailPage() {
       {/* 课堂任务选择记分方式 */}
       <Dialog open={modeDialogOpen} onClose={() => setModeDialogOpen(false)} title="选择记分方式">
         <div className="space-y-2.5">
-          <Button
-            className="w-full justify-start"
-            size="lg"
-            disabled={starting}
-            onClick={() => launchSession('self')}
-          >
-            <UserCheck className="h-5 w-5" />
-            自己记录环数
-          </Button>
+          {!task.is_exam && !task.require_proxy_scorer && (
+            <Button
+              className="w-full justify-start"
+              size="lg"
+              disabled={starting}
+              onClick={() => launchSession('self')}
+            >
+              <UserCheck className="h-5 w-5" />
+              自己记录环数
+            </Button>
+          )}
           <Button
             variant="gold"
             className="w-full justify-start"

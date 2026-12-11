@@ -21,6 +21,7 @@ from .serializers import (
     ScoringSessionDetailSerializer,
     ScoringSessionListSerializer,
     ScoringSessionScoresUpdateSerializer,
+    SwitchScoringModeSerializer,
     VoidSessionSerializer,
 )
 from .services.calculator import validate_and_calculate_session
@@ -56,11 +57,16 @@ class ScoringSessionViewSet(
             "archery_class__teacher",
         )
 
-        qs = qs.filter(
-            Q(archer=user)
-            | Q(scorer=user)
-            | Q(archery_class__teacher=user)
-        ).distinct()
+        access_q = Q(archer=user) | Q(scorer=user) | Q(archery_class__teacher=user)
+        # Allow active classmates read-only access ONLY to completed task/class sessions on retrieve
+        if self.action == "retrieve":
+            access_q |= Q(
+                status=ScoringSession.Status.COMPLETED,
+                task__isnull=False,
+                archery_class__memberships__student=user,
+                archery_class__memberships__status=ClassMembership.Status.ACTIVE,
+            )
+        qs = qs.filter(access_q).distinct()
 
         scope = self.request.query_params.get("scope")
         if scope == "archer":
@@ -364,6 +370,69 @@ class ScoringSessionViewSet(
             ScoringSessionDetailSerializer(session, context={"request": request}).data,
             status=status.HTTP_200_OK,
         )
+
+    @action(detail=True, methods=["post"], url_path="switch-mode")
+    @transaction.atomic
+    def switch_mode(self, request, pk=None):
+        """Allow the archer to switch an unfinished session between self and proxy scoring."""
+        session = (
+            ScoringSession.objects.select_for_update(of=("self",))
+            .select_related("archer", "scorer", "task", "archery_class")
+            .get(pk=self.get_object().pk)
+        )
+        user = request.user
+
+        if session.archer_id != user.id:
+            raise BusinessError("仅射手本人可切换该场次的记分方式。", code="forbidden", status_code=403)
+
+        if session.status not in (
+            ScoringSession.Status.WAITING_SCORER,
+            ScoringSession.Status.IN_PROGRESS,
+        ):
+            raise BusinessError("该场次已结束或已作废，无法切换记分方式。", code="session_closed", status_code=409)
+
+        serializer = SwitchScoringModeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        target_mode = serializer.validated_data["scoring_mode"]
+
+        if target_mode == session.scoring_mode:
+            raise BusinessError("当前已处于目标记分方式，无需重复切换。", code="same_scoring_mode", status_code=400)
+
+        proxy_qr = None
+        if target_mode == ScoringSession.ScoringMode.SELF:
+            require_proxy = session.is_exam or (
+                session.task is not None and session.task.require_proxy_scorer
+            )
+            if require_proxy:
+                raise BusinessError(
+                    "该任务/考试强制要求他人扫码代记，禁止切换为自记模式。",
+                    code="exam_proxy_required",
+                    status_code=403,
+                )
+            session.scoring_mode = ScoringSession.ScoringMode.SELF
+            session.status = ScoringSession.Status.IN_PROGRESS
+            session.scorer = session.archer
+            session.scorer_bound_at = None
+            session.save(update_fields=["scoring_mode", "status", "scorer", "scorer_bound_at", "updated_at"])
+
+            ProxyInviteToken.objects.filter(
+                session=session,
+                status=ProxyInviteToken.Status.PENDING,
+            ).update(status=ProxyInviteToken.Status.REVOKED)
+        else:
+            session.scoring_mode = ScoringSession.ScoringMode.PROXY
+            session.status = ScoringSession.Status.WAITING_SCORER
+            session.scorer = None
+            session.scorer_bound_at = None
+            session.save(update_fields=["scoring_mode", "status", "scorer", "scorer_bound_at", "updated_at"])
+
+            token_obj = issue_proxy_token(session, user)
+            proxy_qr = ProxyQRSerializer(token_obj).data
+
+        output = ScoringSessionDetailSerializer(session, context={"request": request}).data
+        if proxy_qr:
+            output["proxy_qr"] = proxy_qr
+        return Response(output, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=["post"], url_path="void")
     @transaction.atomic

@@ -54,6 +54,10 @@ class VoidSessionSerializer(serializers.Serializer):
     reason = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
 
 
+class SwitchScoringModeSerializer(serializers.Serializer):
+    scoring_mode = serializers.ChoiceField(choices=ScoringSession.ScoringMode.choices)
+
+
 class ScoringSessionListSerializer(serializers.ModelSerializer):
     archer_name = serializers.CharField(source="archer.display_name", read_only=True)
     archer_student_no = serializers.CharField(source="archer.student_no", read_only=True)
@@ -141,8 +145,11 @@ class ScoringSessionListSerializer(serializers.ModelSerializer):
 class ScoringSessionDetailSerializer(ScoringSessionListSerializer):
     archer = UserBriefSerializer(read_only=True)
     scorer = UserBriefSerializer(read_only=True)
+    require_proxy_scorer = serializers.SerializerMethodField()
     can_edit = serializers.SerializerMethodField()
     can_void = serializers.SerializerMethodField()
+    can_switch_to_proxy = serializers.SerializerMethodField()
+    can_switch_to_self = serializers.SerializerMethodField()
     task_scoring_rule = serializers.SerializerMethodField()
     active_proxy_qr = serializers.SerializerMethodField()
 
@@ -152,20 +159,48 @@ class ScoringSessionDetailSerializer(ScoringSessionListSerializer):
             "scorer",
             "ends_data",
             "task_scoring_rule",
+            "require_proxy_scorer",
             "scorer_bound_at",
             "void_reason",
             "can_edit",
             "can_void",
+            "can_switch_to_proxy",
+            "can_switch_to_self",
             "active_proxy_qr",
             "updated_at",
         ]
         read_only_fields = fields
+
+    def get_require_proxy_scorer(self, obj: ScoringSession) -> bool:
+        return bool(obj.is_exam or (obj.task is not None and obj.task.require_proxy_scorer))
 
     def get_can_edit(self, obj: ScoringSession) -> bool:
         request = self.context.get("request")
         if not request or not request.user.is_authenticated:
             return False
         return obj.is_editable_by(request.user)
+
+    def get_can_switch_to_proxy(self, obj: ScoringSession) -> bool:
+        request = self.context.get("request")
+        if not request or not request.user.is_authenticated:
+            return False
+        return (
+            obj.archer_id == request.user.id
+            and obj.scoring_mode == ScoringSession.ScoringMode.SELF
+            and obj.status == ScoringSession.Status.IN_PROGRESS
+        )
+
+    def get_can_switch_to_self(self, obj: ScoringSession) -> bool:
+        request = self.context.get("request")
+        if not request or not request.user.is_authenticated:
+            return False
+        if self.get_require_proxy_scorer(obj):
+            return False
+        return (
+            obj.archer_id == request.user.id
+            and obj.scoring_mode == ScoringSession.ScoringMode.PROXY
+            and obj.status in (ScoringSession.Status.WAITING_SCORER, ScoringSession.Status.IN_PROGRESS)
+        )
 
     def get_can_void(self, obj: ScoringSession) -> bool:
         request = self.context.get("request")

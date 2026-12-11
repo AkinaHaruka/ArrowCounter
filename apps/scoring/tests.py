@@ -1031,3 +1031,159 @@ class ArcherySystemAPITestCase(TestCase):
         t2_detail = t2_client.get(f"/api/v1/classes/{cls_id}/")
         self.assertEqual(t2_detail.status_code, 200)
         self.assertTrue(t2_detail.data["is_owner"])
+
+    def test_switch_scoring_mode_and_classmate_readonly_ranking_detail(self):
+        teacher_client = self._auth_client(self.teacher_tokens["access"])
+        stu_a_client = self._auth_client(self.student_a_tokens["access"])
+        stu_b_client = self._auth_client(self.student_b_tokens["access"])
+        stu_c_client = self._auth_client(self.student_c_tokens["access"])
+
+        # 1. Free practice: self -> proxy -> self switching with strict archer-only auth
+        free_resp = stu_a_client.post(
+            "/api/v1/sessions/",
+            {"scoring_mode": "self", "distance": 18, "total_ends": 1, "arrows_per_end": 3},
+            format="json",
+        )
+        free_id = free_resp.data["id"]
+        self.assertTrue(free_resp.data["can_switch_to_proxy"])
+        self.assertFalse(free_resp.data["can_switch_to_self"])
+
+        # Switch self -> proxy
+        to_proxy = stu_a_client.post(
+            f"/api/v1/sessions/{free_id}/switch-mode/",
+            {"scoring_mode": "proxy"},
+            format="json",
+        )
+        self.assertEqual(to_proxy.status_code, 200, to_proxy.data)
+        self.assertEqual(to_proxy.data["scoring_mode"], "proxy")
+        self.assertEqual(to_proxy.data["status"], "waiting_scorer")
+        self.assertIn("proxy_qr", to_proxy.data)
+        self.assertTrue(to_proxy.data["can_switch_to_self"])
+
+        # Scorer binds, then scorer tries to switch mode -> 403 (archer only)
+        stu_b_client.post(
+            "/api/v1/sessions/bind-scorer/",
+            {"token": to_proxy.data["proxy_qr"]["token"]},
+            format="json",
+        )
+        self.assertEqual(
+            stu_b_client.post(
+                f"/api/v1/sessions/{free_id}/switch-mode/",
+                {"scoring_mode": "self"},
+                format="json",
+            ).status_code,
+            403,
+        )
+
+        # Archer switches proxy -> self (allowed for free practice)
+        to_self = stu_a_client.post(
+            f"/api/v1/sessions/{free_id}/switch-mode/",
+            {"scoring_mode": "self"},
+            format="json",
+        )
+        self.assertEqual(to_self.status_code, 200, to_self.data)
+        self.assertEqual(to_self.data["scoring_mode"], "self")
+        self.assertEqual(to_self.data["status"], "in_progress")
+        self.assertEqual(to_self.data["scorer_id"], self.student_a.id)
+
+        # 2. Proxy-required task: proxy -> self strictly blocked with 403
+        cls_id = teacher_client.post("/api/v1/classes/", {"name": "排行榜只读班"}, format="json").data["id"]
+        self._enroll_students(cls_id, [self.student_a, self.student_b])
+        proxy_task_id = teacher_client.post(
+            "/api/v1/tasks/",
+            {
+                "class_id": cls_id,
+                "title": "强制代记练习",
+                "task_type": "practice",
+                "require_proxy_scorer": True,
+                "distance": 18,
+                "total_ends": 1,
+                "arrows_per_end": 3,
+            },
+            format="json",
+        ).data["id"]
+        task_sess = stu_a_client.post(
+            "/api/v1/sessions/",
+            {"task_id": proxy_task_id, "scoring_mode": "proxy"},
+            format="json",
+        )
+        task_sess_id = task_sess.data["id"]
+        self.assertTrue(task_sess.data["require_proxy_scorer"])
+        self.assertFalse(task_sess.data["can_switch_to_self"])
+        self.assertEqual(
+            stu_a_client.post(
+                f"/api/v1/sessions/{task_sess_id}/switch-mode/",
+                {"scoring_mode": "self"},
+                format="json",
+            ).status_code,
+            403,
+        )
+
+        # 3. Classmate read-only access to completed task session (and strict write rejection)
+        # Before completion, classmate cannot read unfinished session (unless bound scorer)
+        self.assertEqual(stu_b_client.get(f"/api/v1/sessions/{task_sess_id}/").status_code, 404)
+
+        # Complete via a regular practice task (self) so student B is NOT the scorer
+        open_task_id = teacher_client.post(
+            "/api/v1/tasks/",
+            {
+                "class_id": cls_id,
+                "title": "常规计分任务",
+                "task_type": "practice",
+                "require_proxy_scorer": False,
+                "distance": 18,
+                "total_ends": 1,
+                "arrows_per_end": 3,
+            },
+            format="json",
+        ).data["id"]
+        open_sess_id = stu_a_client.post(
+            "/api/v1/sessions/",
+            {"task_id": open_task_id, "scoring_mode": "self"},
+            format="json",
+        ).data["id"]
+        stu_a_client.post(
+            f"/api/v1/sessions/{open_sess_id}/complete/",
+            {
+                "ends_data": [
+                    {
+                        "end_no": 1,
+                        "arrows": [
+                            {"arrow_no": 1, "label": "10"},
+                            {"arrow_no": 2, "label": "9"},
+                            {"arrow_no": 3, "label": "9"},
+                        ],
+                    }
+                ]
+            },
+            format="json",
+        )
+
+        # Same-class classmate (student B) can read completed task session in read-only mode
+        read_resp = stu_b_client.get(f"/api/v1/sessions/{open_sess_id}/")
+        self.assertEqual(read_resp.status_code, 200, read_resp.data)
+        self.assertEqual(read_resp.data["total_score"], 28)
+        self.assertFalse(read_resp.data["can_edit"])
+        self.assertFalse(read_resp.data["can_void"])
+        self.assertFalse(read_resp.data["can_delete"])
+
+        # Student B CANNOT modify, void, switch-mode, or delete student A's session
+        self.assertEqual(
+            stu_b_client.patch(f"/api/v1/sessions/{open_sess_id}/scores/", {"ends_data": []}, format="json").status_code,
+            404,
+        )
+        self.assertEqual(
+            stu_b_client.post(f"/api/v1/sessions/{open_sess_id}/void/", {"reason": "越权"}, format="json").status_code,
+            404,
+        )
+        self.assertEqual(
+            stu_b_client.post(f"/api/v1/sessions/{open_sess_id}/switch-mode/", {"scoring_mode": "proxy"}, format="json").status_code,
+            404,
+        )
+        self.assertEqual(stu_b_client.delete(f"/api/v1/sessions/{open_sess_id}/").status_code, 404)
+
+        # Student C (not in class) CANNOT read student A's task session
+        self.assertEqual(stu_c_client.get(f"/api/v1/sessions/{open_sess_id}/").status_code, 404)
+
+        # Student B CANNOT read student A's free-practice session
+        self.assertEqual(stu_b_client.get(f"/api/v1/sessions/{free_id}/").status_code, 404)

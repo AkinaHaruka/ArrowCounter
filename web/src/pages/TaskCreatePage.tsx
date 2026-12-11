@@ -10,6 +10,12 @@ import { SegmentedTabs, Switch } from '@/components/ui/switch';
 import { createTask } from '@/services/tasks';
 import type { ScoringRule, ScoringRuleMode, ScoreThresholdItem, TaskType } from '@/types';
 
+interface ThresholdDraftItem {
+  min_ring: string;
+  grade: string;
+  label: string;
+}
+
 export function TaskCreatePage() {
   const { classId: rawId } = useParams();
   const classId = Number(rawId || 0);
@@ -18,21 +24,21 @@ export function TaskCreatePage() {
   const [taskType, setTaskType] = useState<TaskType>('practice');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [distance, setDistance] = useState(18);
-  const [totalEnds, setTotalEnds] = useState(6);
-  const [arrowsPerEnd, setArrowsPerEnd] = useState(6);
+  const [distance, setDistance] = useState('18');
+  const [totalEnds, setTotalEnds] = useState('6');
+  const [arrowsPerEnd, setArrowsPerEnd] = useState('6');
   const [allowXRing, setAllowXRing] = useState(true);
   const [requireProxy, setRequireProxy] = useState(false);
-  const [maxAttempts, setMaxAttempts] = useState(0);
+  const [maxAttempts, setMaxAttempts] = useState('0');
 
   const [ruleMode, setRuleMode] = useState<ScoringRuleMode>('none');
-  const [targetFullRing, setTargetFullRing] = useState(300);
-  const [thresholds, setThresholds] = useState<ScoreThresholdItem[]>([
-    { min_ring: 270, grade: 100, label: '优秀' },
-    { min_ring: 240, grade: 90, label: '良好' },
-    { min_ring: 200, grade: 80, label: '中等' },
-    { min_ring: 160, grade: 60, label: '及格' },
-    { min_ring: 0, grade: 0, label: '不及格' },
+  const [targetFullRing, setTargetFullRing] = useState('300');
+  const [thresholds, setThresholds] = useState<ThresholdDraftItem[]>([
+    { min_ring: '270', grade: '100', label: '优秀' },
+    { min_ring: '240', grade: '90', label: '良好' },
+    { min_ring: '200', grade: '80', label: '中等' },
+    { min_ring: '160', grade: '60', label: '及格' },
+    { min_ring: '0', grade: '0', label: '不及格' },
   ]);
   const [submitting, setSubmitting] = useState(false);
 
@@ -40,30 +46,26 @@ export function TaskCreatePage() {
     setTaskType(next);
     if (next === 'exam') {
       setRequireProxy(true);
-      setMaxAttempts(1);
+      setMaxAttempts('1');
       if (ruleMode === 'none') setRuleMode('threshold_table');
     } else {
       setRequireProxy(false);
-      setMaxAttempts(0);
+      setMaxAttempts('0');
     }
   };
 
-  const buildRule = (): ScoringRule => {
-    if (ruleMode === 'none') return { mode: 'none' };
-    if (ruleMode === 'linear') {
-      return {
-        mode: 'linear',
-        full_grade: 100,
-        pass_grade: 60,
-        target_full_ring: targetFullRing || totalEnds * arrowsPerEnd * 10,
-      };
-    }
-    return {
-      mode: 'threshold_table',
-      full_grade: 100,
-      pass_grade: 60,
-      thresholds,
-    };
+  const parseStrictInt = (raw: string): number | null => {
+    const s = raw.trim();
+    if (!/^-?\d+$/.test(s)) return null;
+    const n = Number(s);
+    return Number.isSafeInteger(n) ? n : null;
+  };
+
+  const parseStrictNumber = (raw: string): number | null => {
+    const s = raw.trim();
+    if (!s) return null;
+    const n = Number(s);
+    return Number.isFinite(n) ? n : null;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -73,6 +75,74 @@ export function TaskCreatePage() {
       toast.error('请输入任务或考试标题');
       return;
     }
+
+    const parsedDistance = parseStrictInt(distance);
+    if (parsedDistance === null || parsedDistance < 1 || parsedDistance > 200) {
+      toast.error('射距必须为 1 ~ 200 之间的整数');
+      return;
+    }
+
+    const parsedEnds = parseStrictInt(totalEnds);
+    if (parsedEnds === null || parsedEnds < 1 || parsedEnds > 36) {
+      toast.error('总组数必须为 1 ~ 36 之间的整数');
+      return;
+    }
+
+    const parsedArrows = parseStrictInt(arrowsPerEnd);
+    if (parsedArrows === null || parsedArrows < 1 || parsedArrows > 12) {
+      toast.error('每组箭数必须为 1 ~ 12 之间的整数');
+      return;
+    }
+
+    const parsedMaxAttempts = parseStrictInt(maxAttempts);
+    if (parsedMaxAttempts === null || parsedMaxAttempts < 0 || parsedMaxAttempts > 20) {
+      toast.error('允许提交次数必须为 0 ~ 20 之间的整数');
+      return;
+    }
+
+    let scoringRule: ScoringRule;
+    if (ruleMode === 'none') {
+      scoringRule = { mode: 'none' };
+    } else if (ruleMode === 'linear') {
+      const parsedTarget = parseStrictNumber(targetFullRing);
+      if (parsedTarget === null || parsedTarget <= 0) {
+        toast.error('满分基准环数必须大于 0');
+        return;
+      }
+      scoringRule = {
+        mode: 'linear',
+        full_grade: 100,
+        pass_grade: 60,
+        target_full_ring: parsedTarget,
+      };
+    } else {
+      const parsedThresholds: ScoreThresholdItem[] = [];
+      for (let i = 0; i < thresholds.length; i += 1) {
+        const row = thresholds[i];
+        const minRing = parseStrictInt(row.min_ring);
+        const grade = parseStrictNumber(row.grade);
+        if (minRing === null || minRing < 0) {
+          toast.error(`第 ${i + 1} 档的最低环数必须为不小于 0 的整数`);
+          return;
+        }
+        if (grade === null || grade < 0 || grade > 100) {
+          toast.error(`第 ${i + 1} 档的对应分数必须在 0 ~ 100 之间`);
+          return;
+        }
+        parsedThresholds.push({
+          min_ring: minRing,
+          grade,
+          label: row.label.trim(),
+        });
+      }
+      scoringRule = {
+        mode: 'threshold_table',
+        full_grade: 100,
+        pass_grade: 60,
+        thresholds: parsedThresholds,
+      };
+    }
+
     setSubmitting(true);
     try {
       const created = await createTask({
@@ -80,13 +150,13 @@ export function TaskCreatePage() {
         title: cleaned,
         description: description.trim(),
         task_type: taskType,
-        distance,
-        total_ends: totalEnds,
-        arrows_per_end: arrowsPerEnd,
+        distance: parsedDistance,
+        total_ends: parsedEnds,
+        arrows_per_end: parsedArrows,
         allow_x_ring: allowXRing,
         require_proxy_scorer: taskType === 'exam' ? true : requireProxy,
-        max_attempts: maxAttempts,
-        scoring_rule: buildRule(),
+        max_attempts: parsedMaxAttempts,
+        scoring_rule: scoringRule,
         status: 'published',
       });
       toast.success('发布成功');
@@ -101,7 +171,7 @@ export function TaskCreatePage() {
       <TopBar title="发布任务 / 考试" backTo={`/classes/${classId}`} />
 
       <main className="flex-1 p-4 pb-10">
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
           <Card className="space-y-3">
             <label className="block text-xs font-bold text-slate-700">任务类型</label>
             <SegmentedTabs
@@ -146,31 +216,28 @@ export function TaskCreatePage() {
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600">射距(m)</label>
                 <Input
-                  type="number"
-                  min={1}
-                  max={200}
+                  type="text"
+                  inputMode="numeric"
                   value={distance}
-                  onChange={(e) => setDistance(Number(e.target.value) || 18)}
+                  onChange={(e) => setDistance(e.target.value)}
                 />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600">总组数</label>
                 <Input
-                  type="number"
-                  min={1}
-                  max={36}
+                  type="text"
+                  inputMode="numeric"
                   value={totalEnds}
-                  onChange={(e) => setTotalEnds(Number(e.target.value) || 6)}
+                  onChange={(e) => setTotalEnds(e.target.value)}
                 />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600">每组箭数</label>
                 <Input
-                  type="number"
-                  min={1}
-                  max={12}
+                  type="text"
+                  inputMode="numeric"
                   value={arrowsPerEnd}
-                  onChange={(e) => setArrowsPerEnd(Number(e.target.value) || 6)}
+                  onChange={(e) => setArrowsPerEnd(e.target.value)}
                 />
               </div>
             </div>
@@ -180,11 +247,10 @@ export function TaskCreatePage() {
                 允许提交次数（0 为不限；考试建议设为 1）
               </label>
               <Input
-                type="number"
-                min={0}
-                max={20}
+                type="text"
+                inputMode="numeric"
                 value={maxAttempts}
-                onChange={(e) => setMaxAttempts(Math.max(0, Number(e.target.value) || 0))}
+                onChange={(e) => setMaxAttempts(e.target.value)}
               />
             </div>
 
@@ -226,10 +292,10 @@ export function TaskCreatePage() {
                   满分基准环数（折算百分制）
                 </label>
                 <Input
-                  type="number"
-                  min={1}
+                  type="text"
+                  inputMode="decimal"
                   value={targetFullRing}
-                  onChange={(e) => setTargetFullRing(Number(e.target.value) || 0)}
+                  onChange={(e) => setTargetFullRing(e.target.value)}
                 />
                 <p className="mt-1.5 text-[11px] text-slate-500">
                   公式：min(100, 总环数 ÷ 满分环数 × 100)，≥60 为及格。
@@ -251,22 +317,24 @@ export function TaskCreatePage() {
                     className="grid grid-cols-[1fr_1fr_1.2fr_36px] items-center gap-2"
                   >
                     <Input
-                      type="number"
+                      type="text"
+                      inputMode="numeric"
                       className="h-9 px-2 text-center"
                       value={item.min_ring}
                       onChange={(e) => {
-                        const v = Number(e.target.value) || 0;
+                        const v = e.target.value;
                         setThresholds((prev) =>
                           prev.map((row, i) => (i === idx ? { ...row, min_ring: v } : row))
                         );
                       }}
                     />
                     <Input
-                      type="number"
+                      type="text"
+                      inputMode="decimal"
                       className="h-9 px-2 text-center"
                       value={item.grade}
                       onChange={(e) => {
-                        const v = Number(e.target.value) || 0;
+                        const v = e.target.value;
                         setThresholds((prev) =>
                           prev.map((row, i) => (i === idx ? { ...row, grade: v } : row))
                         );
@@ -299,7 +367,7 @@ export function TaskCreatePage() {
                   size="sm"
                   className="w-full border-dashed"
                   onClick={() =>
-                    setThresholds((prev) => [...prev, { min_ring: 0, grade: 0, label: '自定义' }])
+                    setThresholds((prev) => [...prev, { min_ring: '0', grade: '0', label: '自定义' }])
                   }
                 >
                   <Plus className="h-3.5 w-3.5" />

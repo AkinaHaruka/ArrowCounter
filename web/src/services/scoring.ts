@@ -97,6 +97,16 @@ export function voidSession(sessionId: number, reason = ''): Promise<ScoringSess
   });
 }
 
+export function switchSessionMode(
+  sessionId: number,
+  scoring_mode: ScoringMode
+): Promise<ScoringSessionDetail> {
+  return apiRequest<ScoringSessionDetail>(`/sessions/${sessionId}/switch-mode/`, {
+    method: 'POST',
+    body: { scoring_mode },
+  });
+}
+
 export function deleteSession(sessionId: number): Promise<void> {
   return apiRequest<void>(`/sessions/${sessionId}/`, { method: 'DELETE' });
 }

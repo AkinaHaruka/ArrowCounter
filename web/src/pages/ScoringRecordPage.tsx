@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Eye, QrCode, ShieldCheck, XCircle } from 'lucide-react';
+import { ArrowLeft, ArrowRightLeft, Eye, QrCode, ShieldCheck, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { PROXY_POLL_INTERVAL_MS } from '@/config';
 import { ProxyQRDialog } from '@/components/archery/ProxyQRDialog';
@@ -16,6 +16,7 @@ import {
   getSessionDetail,
   refreshProxyQR,
   saveSessionScores,
+  switchSessionMode,
   voidSession,
 } from '@/services/scoring';
 import type {
@@ -92,6 +93,7 @@ export function ScoringRecordPage() {
 
   const [confirmCompleteOpen, setConfirmCompleteOpen] = useState(false);
   const [confirmVoidOpen, setConfirmVoidOpen] = useState(false);
+  const [switchingMode, setSwitchingMode] = useState(false);
 
   const saveTimerRef = useRef<number | null>(null);
   const latestEndsRef = useRef<EndRecord[]>([]);
@@ -112,6 +114,33 @@ export function ScoringRecordPage() {
     },
     [sessionId]
   );
+
+  const handleSwitchMode = async (targetMode: 'self' | 'proxy') => {
+    if (!session || switchingMode) return;
+    const msg =
+      targetMode === 'proxy'
+        ? '确定将当前场次转为「他人扫码代记」吗？已录入的环数会保留，切换后需由他人扫码继续记分。'
+        : '确定将当前场次转为「自己记分」吗？已录入的环数会保留，原代记关系将被解除。';
+    if (!window.confirm(msg)) return;
+
+    setSwitchingMode(true);
+    try {
+      const updated = await switchSessionMode(session.id, targetMode);
+      setSession(updated);
+      if (targetMode === 'proxy') {
+        const qr = updated.proxy_qr || updated.active_proxy_qr || null;
+        setQrInfo(qr);
+        setQrVisible(true);
+        toast.success('已转为他人代记，请出示二维码');
+      } else {
+        setQrVisible(false);
+        setQrInfo(null);
+        toast.success('已转为自己记分');
+      }
+    } finally {
+      setSwitchingMode(false);
+    }
+  };
 
   const loadSession = useCallback(
     async (isInitial: boolean) => {
@@ -389,23 +418,47 @@ export function ScoringRecordPage() {
         </div>
       )}
 
-      {/* 状态与放弃工具栏 */}
-      <div className="flex shrink-0 items-center justify-between px-4 py-2 text-xs">
-        <span className="text-slate-500">
+      {/* 状态、切换模式与放弃工具栏 */}
+      <div className="flex shrink-0 items-center justify-between gap-2 px-4 py-2 text-xs">
+        <span className="truncate text-slate-500">
           {session.can_edit
             ? savingHint || '点击记分卡任意徽章可回改'
             : '等待记分员完成所有箭数并结算'}
         </span>
-        {session.can_void && (
-          <button
-            type="button"
-            onClick={() => setConfirmVoidOpen(true)}
-            className="inline-flex items-center gap-1 font-semibold text-rose-600 cursor-pointer"
-          >
-            <XCircle className="h-3.5 w-3.5" />
-            放弃本场
-          </button>
-        )}
+        <div className="flex shrink-0 items-center gap-3">
+          {session.can_switch_to_proxy && (
+            <button
+              type="button"
+              disabled={switchingMode}
+              onClick={() => handleSwitchMode('proxy')}
+              className="inline-flex items-center gap-1 font-semibold text-[#16324F] cursor-pointer disabled:opacity-50"
+            >
+              <ArrowRightLeft className="h-3.5 w-3.5" />
+              转为代记
+            </button>
+          )}
+          {session.can_switch_to_self && (
+            <button
+              type="button"
+              disabled={switchingMode}
+              onClick={() => handleSwitchMode('self')}
+              className="inline-flex items-center gap-1 font-semibold text-[#16324F] cursor-pointer disabled:opacity-50"
+            >
+              <ArrowRightLeft className="h-3.5 w-3.5" />
+              改为自记
+            </button>
+          )}
+          {session.can_void && (
+            <button
+              type="button"
+              onClick={() => setConfirmVoidOpen(true)}
+              className="inline-flex items-center gap-1 font-semibold text-rose-600 cursor-pointer"
+            >
+              <XCircle className="h-3.5 w-3.5" />
+              放弃本场
+            </button>
+          )}
+        </div>
       </div>
 
       {/* 可滚动记分卡区域 */}

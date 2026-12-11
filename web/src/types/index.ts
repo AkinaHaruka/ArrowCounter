@@ -285,10 +285,13 @@ export interface ScoringSessionDetail extends ScoringSessionBrief {
   scorer: UserBrief | null;
   ends_data: EndRecord[];
   task_scoring_rule: ScoringRule | null;
+  require_proxy_scorer: boolean;
   scorer_bound_at: string | null;
   void_reason: string;
   can_edit: boolean;
   can_void: boolean;
+  can_switch_to_proxy: boolean;
+  can_switch_to_self: boolean;
   active_proxy_qr: ProxyQRInfo | null;
   proxy_qr?: ProxyQRInfo;
   reused?: boolean;
